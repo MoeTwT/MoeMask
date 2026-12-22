@@ -1,0 +1,226 @@
+'use strict';
+
+(() => {
+  const {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
+  const groups = ['personal', 'reading'];
+  let config;
+  let editing;
+
+  function choices(select, values) {
+    select.replaceChildren(...Object.entries(values).map(([value, label]) => new Option(label, value)));
+  }
+
+  for (const id of groups) {
+    $(id + 'Name').maxLength = 32;
+    choices($(id + 'Font'), MoeRules.fonts);
+    choices($(id + 'Language'), MoeRules.languages);
+  }
+  choices($('ruleFont'), {inherit: '跟随分组', ...MoeRules.fonts});
+  choices($('ruleLanguage'), {inherit: '跟随分组', ...MoeRules.languages});
+
+  function showGroups() {
+    for (const id of groups) {
+      const group = config.groups[id];
+      $(id + 'Name').value = group.name;
+      $(id + 'Font').value = group.font;
+      $(id + 'Language').value = group.language;
+    }
+    $('saveGroups').disabled = true;
+  }
+
+  function action(id, label, handler) {
+    const button = node('button', label, 'link');
+    button.dataset.action = id;
+    button.onclick = () => run(handler);
+    return button;
+  }
+
+  async function showRules() {
+    const {rules, groups} = config;
+    $('count').textContent = rules.length;
+    const granted = await Promise.all(rules.map(hasPermission));
+    const rows = rules.map((rule, index) => {
+      const group = groups[rule.group];
+      const row = node('div', '', 'entry');
+      const title = node('div', '', 'entryTitle');
+      const host = node('strong', ruleName(rule));
+      host.dir = 'ltr';
+      title.append(host, node('span', group?.name ?? '原生', 'badge ' + rule.group));
+      const summary = node('div');
+      summary.append(title);
+      const controls = node('div', '', 'tools');
+      if (group) {
+        const font = MoeRules.fonts[rule.font ?? group.font];
+        const language = MoeRules.languages[rule.language ?? group.language];
+        const source = 'font' in rule || 'language' in rule ? '单独设置' : '跟随分组';
+        summary.append(node('p', [font, language, source].join(' · ')));
+        if (!granted[index]) {
+          controls.append(action('grant', '授权', async () => {
+            if (!await grant(rule)) throw new Error('尚未授予网站访问权限。');
+            await refresh('已授权，请刷新相关网页。');
+          }));
+        }
+      }
+      controls.append(action('edit', '编辑', () => openEditor(index)),
+        action('delete', '删除', async () => {
+          if (!confirm('删除「' + ruleName(rule) + '」规则？网站权限将保留，可在权限列表中收回。')) return;
+          await commit({...config, rules: rules.filter((_, i) => i !== index)});
+        }));
+      row.append(summary, controls);
+      return row;
+    });
+    $('rules').replaceChildren(...rows);
+    if (!rules.length) {
+      const empty = node('div', '', 'empty');
+      empty.append(node('strong', '尚未添加站点'),
+        node('p', '可在这里添加规则，或打开网站后在扩展弹窗里选择分组。'));
+      $('rules').append(empty);
+    }
+  }
+
+  async function showPermissions() {
+    const {origins = []} = await api.permissions.getAll();
+    const bySite = new Map();
+    for (const origin of origins) {
+      const label = origin.replace(/^https?:\/\//, '').replace(/\/\*$/, '');
+      if (!bySite.has(label)) bySite.set(label, []);
+      bySite.get(label).push(origin);
+    }
+    $('permissions').replaceChildren();
+    if (!bySite.size) $('permissions').append(node('p', '暂无已授权的网站。'));
+    for (const [label, patterns] of bySite) {
+      const row = node('div', '', 'entry');
+      row.append(node('strong', label), action('revoke', '撤回授权', async () => {
+        if (!confirm('撤回以下网站权限？这可能影响多条规则。\n' + patterns.join('\n'))) return;
+        const removed = await api.permissions.remove({origins: patterns});
+        if (!removed) throw new Error('请在浏览器扩展管理页中撤回此授权。');
+        await refresh('已撤回所选权限。其他已授权范围仍可能覆盖此网站。');
+      }));
+      $('permissions').append(row);
+    }
+  }
+
+  async function refresh(message) {
+    const state = await sync('refresh');
+    await Promise.all([showRules(), showPermissions()]);
+    if (!state.error) notice(message);
+  }
+
+  // A toolbar action may have changed the rules while this page was in the background.
+  window.addEventListener('focus', () => run(async () => {
+    if (!config || $('editor').open) return;
+    const current = await read();
+    if (JSON.stringify(current) !== JSON.stringify(config)) {
+      if (!$('saveGroups').disabled) {
+        notice('其他页面已更新设置。请先记录未保存的分组修改，再刷新此页。', true);
+        return;
+      }
+      config = current;
+      showGroups();
+    }
+    await Promise.all([showRules(), showPermissions(), sync()]);
+  }));
+
+  async function commit(next, resetGroups = false) {
+    const validated = MoeRules.validate(next);
+    await save(config, validated);
+    config = validated;
+    if (resetGroups) showGroups();
+    $('editor').close();
+    await refresh('设置已保存。请刷新相关网页，让语言设置生效。');
+  }
+
+  $('groups').oninput = () => { $('saveGroups').disabled = false; };
+  $('groups').onsubmit = event => {
+    event.preventDefault();
+    run(() => {
+      const next = structuredClone(config);
+      for (const id of groups) {
+        next.groups[id] = {
+          name: $(id + 'Name').value, font: $(id + 'Font').value, language: $(id + 'Language').value
+        };
+      }
+      return commit(next, true);
+    });
+  };
+
+  function showScope() {
+    const native = $('ruleGroup').value === 'native';
+    const subdomains = $('ruleMatch').value === 'subdomains';
+    $('overrides').hidden = native;
+    $('scopeHint').textContent = native ? '保持原生设置，无需新增权限。' :
+      subdomains ? '规则仅匹配子域。浏览器授予的网站访问权限还包含根域。' :
+      '保存时会申请此主机的 HTTP 和 HTTPS 访问权限。';
+  }
+
+  function openEditor(index) {
+    editing = index;
+    const rule = config.rules[index];
+    $('editorTitle').textContent = rule ? '编辑规则' : '添加规则';
+    $('ruleHost').value = rule?.host ?? '';
+    $('ruleMatch').value = rule?.match ?? 'exact';
+    choices($('ruleGroup'), {
+      personal: config.groups.personal.name, reading: config.groups.reading.name, native: '原生'
+    });
+    $('ruleGroup').value = rule?.group ?? 'personal';
+    $('ruleFont').value = rule?.font ?? 'inherit';
+    $('ruleLanguage').value = rule?.language ?? 'inherit';
+    showScope();
+    $('editorError').hidden = true;
+    $('editor').showModal();
+    $('ruleHost').focus();
+  }
+
+  $('addRule').onclick = () => openEditor(config.rules.length);
+  $('cancelEditor').onclick = () => $('editor').close();
+  $('ruleMatch').onchange = $('ruleGroup').onchange = showScope;
+  $('ruleForm').onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const rule = {
+        host: MoeRules.normalizeHost($('ruleHost').value),
+        match: $('ruleMatch').value,
+        group: $('ruleGroup').value
+      };
+      if ($('ruleFont').value !== 'inherit') rule.font = $('ruleFont').value;
+      if ($('ruleLanguage').value !== 'inherit') rule.language = $('ruleLanguage').value;
+      const next = structuredClone(config);
+      next.rules[editing] = rule;
+      MoeRules.validate(next);
+      if (!await grant(rule)) throw new Error('未授予网站权限，规则尚未保存。');
+      await commit(next);
+    }, $('editorError'));
+  };
+
+  $('exportConfig').onclick = () => run(async () => {
+    const json = JSON.stringify(await read(), null, 2);
+    const file = new Blob([json], {type: 'application/json'});
+    const link = node('a');
+    link.href = URL.createObjectURL(file);
+    link.download = 'moemask.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  });
+  $('importConfig').onclick = () => $('importFile').click();
+  $('importFile').onchange = event => run(async () => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 1024 * 1024) throw new Error('请选择不超过 1 MB 的 JSON 配置。');
+    let value;
+    try {
+      value = JSON.parse(await file.text());
+    } catch {
+      throw new Error('无法解析文件，请选择有效的 JSON 配置。');
+    }
+    const next = MoeRules.validate(value);
+    if (!confirm('导入 ' + next.rules.length + ' 条规则并覆盖当前分组和规则？\n已授权站点的规则将立即启用，其他站点需要逐条授权。')) return;
+    await commit(next, true);
+  });
+
+  run(async () => {
+    config = await read();
+    showGroups();
+    await Promise.all([showRules(), showPermissions(), sync()]);
+  });
+})();

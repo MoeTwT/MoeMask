@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoeMask</title>
+  <link rel="stylesheet" href="ui.css">
+  <script defer src="psl.js"></script>
+  <script defer src="rules.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body class="popup">
+  <header class="bar">
+    <div class="brand"><img src="icons/48.png" alt="">MoeMask</div>
+    <button class="icon" id="settings" aria-label="打开设置" title="打开设置">
+      <svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+    </button>
+  </header>
+  <main>
+    <section class="card">
+      <div class="row">
+        <h1 id="host" dir="ltr">当前网站</h1>
+        <span id="siteState" class="badge">检查中</span>
+      </div>
+      <p id="ruleHint"></p>
+      <div id="sitePanel" hidden>
+        <div class="switch" role="group" aria-label="为此主机选择分组">
+          <button data-group="native">原生</button>
+          <button data-group="personal">日常</button>
+          <button data-group="reading">阅读</button>
+        </div>
+        <dl>
+          <div>
+            <dt><svg viewBox="0 0 24 24"><path d="M4 19 10 5l6 14M6 14h8m6-4v9m0-7c-5-4-7 8 0 5"/></svg>网页字体</dt>
+            <dd id="fontState"></dd>
+          </div>
+          <div>
+            <dt><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3q-8 9 0 18 8-9 0-18z"/></svg>请求语言</dt>
+            <dd id="languageState"></dd>
+          </div>
+        </dl>
+        <div class="row actions">
+          <button id="grantSite" class="link" hidden>授权此规则</button>
+          <button id="resetSite" class="link" hidden>移除精确规则</button>
+          <button id="reload" class="link" hidden>刷新网页</button>
+        </div>
+      </div>
+    </section>
+    <div id="notice" role="status" hidden></div>
+    <section id="rtc"></section>
+  </main>
+</body>
+</html>
