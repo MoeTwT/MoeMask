@@ -52,6 +52,30 @@ globalThis.MoeUI = (() => {
     return (rule.match === 'exact' ? '' : '*.') + rule.host;
   }
 
+  const fingerprintLabels = {
+    ua: '浏览器标识', os: '操作系统', screen: '屏幕分辨率', timezone: '显示时区',
+    cpu: '逻辑处理器', memory: '设备内存', touch: '触控点数',
+  };
+  const fingerprintKeys = Object.keys(fingerprintLabels);
+
+  function hasOverrides(rule) {
+    return ['font', 'language', ...fingerprintKeys].some(key => Object.hasOwn(rule, key));
+  }
+
+  // Infer the paired browser or OS for display only. Keep the saved selection intact.
+  function describe(profile) {
+    const identity = MoeRules.identity(profile.ua ?? '', profile.os ?? '', navigator.userAgent);
+    const [ua, os] = identity?.key.split('-') ?? [];
+    const values = {};
+    for (const key of fingerprintKeys) {
+      const selected = profile[key];
+      const linked = key === 'ua' ? ua : key === 'os' ? os : null;
+      const options = MoeRules.fingerprints[key];
+      values[key] = selected ? options[selected] : linked ? options[linked] + '（联动）' : '原生';
+    }
+    return {identity, values, count: fingerprintKeys.filter(key => profile[key]).length};
+  }
+
   const rtc = $('rtc');
   const header = node('div', '', 'row');
   const control = node('div', '', 'switch');
@@ -103,5 +127,6 @@ globalThis.MoeUI = (() => {
     return state;
   }
 
-  return {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync};
+  return {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync,
+    fingerprintLabels, fingerprintKeys, hasOverrides, describe};
 })();

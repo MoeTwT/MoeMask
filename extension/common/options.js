@@ -2,6 +2,7 @@
 
 (() => {
   const {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
+  const {fingerprintLabels, fingerprintKeys, hasOverrides, describe} = MoeUI;
   const groups = ['personal', 'reading'];
   let config;
   let editing;
@@ -10,11 +11,90 @@
     select.replaceChildren(...Object.entries(values).map(([value, label]) => new Option(label, value)));
   }
 
+  function field(id, key) {
+    return id + key[0].toUpperCase() + key.slice(1);
+  }
+
+  function readFingerprint(id) {
+    const result = {};
+    for (const key of fingerprintKeys) {
+      const value = $(field(id, key)).value;
+      if (value !== 'inherit') result[key] = value;
+    }
+    return result;
+  }
+
+  function preview(id) {
+    const selected = readFingerprint(id);
+    const parent = id === 'rule' ? config.groups[$('ruleGroup').value] : null;
+    const {identity, values, count} = describe({...parent, ...selected});
+    const overrides = Object.keys(selected).length;
+    $(id + 'Summary').textContent = id === 'rule' ?
+      (overrides ? overrides + ' 项单独设置' : '跟随分组') :
+      (count ? '已选 ' + count + ' 项' : '原生');
+    const box = $(id + 'Preview');
+    const label = identity ? values.ua + ' · ' + values.os : '浏览器原生标识';
+    const ua = node('code', identity?.ua ?? navigator.userAgent);
+    ua.dir = 'ltr';
+    box.replaceChildren(node('strong', label), ua);
+    if (identity) box.append(node('small', 'platform · ' + identity.platform));
+    else if ((selected.ua ?? parent?.ua) || (selected.os ?? parent?.os)) {
+      box.append(node('p', '无法推断当前环境。请同时选择浏览器和操作系统。'));
+    }
+  }
+
+  function fillFingerprint(id, saved) {
+    for (const key of fingerprintKeys) {
+      $(field(id, key)).value = saved?.[key] ?? (id === 'rule' ? 'inherit' : '');
+    }
+    preview(id);
+  }
+
+  function createFingerprint(id) {
+    const rule = id === 'rule';
+    const panel = $(id + 'Fingerprint');
+    const title = node('summary', '指纹偏好');
+    const status = node('span');
+    status.id = id + 'Summary';
+    title.append(status);
+    const grid = node('div', '', 'columns');
+    for (const key of fingerprintKeys) {
+      const label = node('label', fingerprintLabels[key]);
+      const select = node('select');
+      select.id = field(id, key);
+      const options = MoeRules.fingerprints[key];
+      // Object iteration places numeric keys before the native and inherit options.
+      if (rule) select.add(new Option('跟随分组', 'inherit'));
+      select.add(new Option(options[''], ''));
+      for (const [value, name] of Object.entries(options)) {
+        if (value !== '') select.add(new Option(name, value));
+      }
+      select.onchange = () => preview(id);
+      label.append(select);
+      grid.append(label);
+    }
+    const reset = node('button', rule ? '全部跟随分组' : '全部恢复原生', 'link');
+    reset.type = 'button';
+    reset.onclick = () => {
+      fillFingerprint(id);
+      if (!rule) $('saveGroups').disabled = false;
+    };
+    grid.append(reset);
+    const box = node('div', '', 'preview');
+    box.id = id + 'Preview';
+    box.setAttribute('aria-live', 'polite');
+    panel.append(title, grid,
+      node('p', '浏览器和系统会联动。只指定一项时，另一项按当前环境推断。'),
+      box, node('p', '仅调整顶层页面的部分接口。内存需浏览器支持，时区只影响部分时间显示。'));
+  }
+
   for (const id of groups) {
     $(id + 'Name').maxLength = 32;
     choices($(id + 'Font'), MoeRules.fonts);
     choices($(id + 'Language'), MoeRules.languages);
+    createFingerprint(id);
   }
+  createFingerprint('rule');
   choices($('ruleFont'), {inherit: '跟随分组', ...MoeRules.fonts});
   choices($('ruleLanguage'), {inherit: '跟随分组', ...MoeRules.languages});
 
@@ -24,6 +104,7 @@
       $(id + 'Name').value = group.name;
       $(id + 'Font').value = group.font;
       $(id + 'Language').value = group.language;
+      fillFingerprint(id, group);
     }
     $('saveGroups').disabled = true;
   }
@@ -52,8 +133,10 @@
       if (group) {
         const font = MoeRules.fonts[rule.font ?? group.font];
         const language = MoeRules.languages[rule.language ?? group.language];
-        const source = 'font' in rule || 'language' in rule ? '单独设置' : '跟随分组';
-        summary.append(node('p', [font, language, source].join(' · ')));
+        const source = hasOverrides(rule) ? '单独设置' : '跟随分组';
+        const {count} = describe({...group, ...rule});
+        const fingerprint = count ? '指纹偏好 ' + count + ' 项' : '原生指纹';
+        summary.append(node('p', [font, language, fingerprint, source].join(' · ')));
         if (!granted[index]) {
           controls.append(action('grant', '授权', async () => {
             if (!await grant(rule)) throw new Error('尚未授予网站访问权限。');
@@ -127,17 +210,18 @@
     config = validated;
     if (resetGroups) showGroups();
     $('editor').close();
-    await refresh('设置已保存。请刷新相关网页，让语言设置生效。');
+    await refresh('设置已保存。请刷新相关网页，让语言和指纹偏好生效。');
   }
 
-  $('groups').oninput = () => { $('saveGroups').disabled = false; };
+  $('groups').oninput = $('groups').onchange = () => { $('saveGroups').disabled = false; };
   $('groups').onsubmit = event => {
     event.preventDefault();
     run(() => {
       const next = structuredClone(config);
       for (const id of groups) {
         next.groups[id] = {
-          name: $(id + 'Name').value, font: $(id + 'Font').value, language: $(id + 'Language').value
+          name: $(id + 'Name').value, font: $(id + 'Font').value, language: $(id + 'Language').value,
+          ...readFingerprint(id),
         };
       }
       return commit(next, true);
@@ -148,6 +232,15 @@
     const native = $('ruleGroup').value === 'native';
     const subdomains = $('ruleMatch').value === 'subdomains';
     $('overrides').hidden = native;
+    $('ruleFingerprint').hidden = native;
+    if (!native) {
+      const parent = config.groups[$('ruleGroup').value];
+      for (const [key, options] of Object.entries(MoeRules.fingerprints)) {
+        const inherited = $(field('rule', key)).options[0];
+        inherited.textContent = '跟随分组 · ' + options[parent[key] ?? ''];
+      }
+      preview('rule');
+    }
     $('scopeHint').textContent = native ? '保持原生设置，无需新增权限。' :
       subdomains ? '规则仅匹配子域。浏览器授予的网站访问权限还包含根域。' :
       '保存时会申请此主机的 HTTP 和 HTTPS 访问权限。';
@@ -165,9 +258,12 @@
     $('ruleGroup').value = rule?.group ?? 'personal';
     $('ruleFont').value = rule?.font ?? 'inherit';
     $('ruleLanguage').value = rule?.language ?? 'inherit';
+    fillFingerprint('rule', rule);
+    $('ruleFingerprint').open = fingerprintKeys.some(key => rule && Object.hasOwn(rule, key));
     showScope();
     $('editorError').hidden = true;
     $('editor').showModal();
+    $('editor').scrollTop = 0;
     $('ruleHost').focus();
   }
 
@@ -182,8 +278,11 @@
         match: $('ruleMatch').value,
         group: $('ruleGroup').value
       };
-      if ($('ruleFont').value !== 'inherit') rule.font = $('ruleFont').value;
-      if ($('ruleLanguage').value !== 'inherit') rule.language = $('ruleLanguage').value;
+      if (rule.group !== 'native') {
+        if ($('ruleFont').value !== 'inherit') rule.font = $('ruleFont').value;
+        if ($('ruleLanguage').value !== 'inherit') rule.language = $('ruleLanguage').value;
+        Object.assign(rule, readFingerprint('rule'));
+      }
       const next = structuredClone(config);
       next.rules[editing] = rule;
       MoeRules.validate(next);

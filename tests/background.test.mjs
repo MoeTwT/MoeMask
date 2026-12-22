@@ -39,6 +39,7 @@ function setup(firefox = false) {
     },
     addEventListener() {}, removeEventListener() {},
   });
+  const registered = new Map();
   const api = {
     runtime: {
       id: 'test', onMessage: event(), onInstalled: event(), onStartup: event(),
@@ -54,7 +55,14 @@ function setup(firefox = false) {
       onUpdated: event(), get: async () => tab, query: async () => [tab],
       sendMessage: async (_, message) => content.chrome.runtime.onMessage.fire(message),
     },
+    registered,
     scripting: {
+      getRegisteredContentScripts: async () => [...registered.values()],
+      unregisterContentScripts: async ({ids}) => ids.forEach(id => registered.delete(id)),
+      async registerContentScripts(entries) {
+        if (api.rejectScripts) throw new Error('script limit');
+        for (const script of entries) registered.set(script.id, script);
+      },
       async executeScript({target, func, args}) {
         assert.equal(target.tabId, tab.id);
         assert.deepEqual([...target.frameIds], [0]);
@@ -73,7 +81,7 @@ function setup(firefox = false) {
   };
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js');
+  if (firefox) load('psl.js', 'rules.js', 'profiles.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();
@@ -180,4 +188,48 @@ test('native exceptions without a language-changing parent need no DNR rules', a
   api.config.rules.push({match: 'exact', host: 'a.example.org', group: 'native'});
   await send('refresh');
   assert.equal(api.installed.length, 0);
+});
+
+test('registration follows site edits, native changes and permission revocation', async () => {
+  const {api, send} = setup();
+  const prefs = api.config.groups.reading;
+  Object.assign(prefs, {ua: 'chrome', os: 'macos', cpu: '8', timezone: 'Asia/Taipei'});
+  const status = await send('refresh', {tabId: 1});
+  assert.equal(status.fingerprintReady, true);
+  const [registered] = api.registered.values();
+  assert.equal(registered.runAt, 'document_start');
+  assert.equal(registered.world, 'MAIN');
+  assert.equal(registered.allFrames, false);
+  assert.equal(registered.persistAcrossSessions, true);
+  assert.deepEqual([...registered.js], [
+    'profiles/identity-chrome-macos.js', 'profiles/timezone-Asia_Taipei.js', 'profiles/cpu-8.js',
+  ]);
+  assert.match(api.installed[0].action.requestHeaders[1].value, /Macintosh.*Chrome/);
+  await send('refresh');
+  assert.equal([...api.registered.values()][0], registered);
+  prefs.cpu = '4';
+  await send('refresh');
+  assert.ok([...api.registered.values()][0].js.includes('profiles/cpu-4.js'));
+  api.hosts = false;
+  api.permissions.onRemoved.fire({});
+  const denied = await send('status', {tabId: 1});
+  assert.equal(denied.fingerprintReady, false);
+  assert.equal(api.registered.size, 0);
+  assert.equal(api.installed.length, 0);
+});
+
+test('a failure in either browser API clears the paired UA and content rules', async () => {
+  for (const failure of ['rejectScripts', 'reject']) {
+    const {api, send} = setup();
+    Object.assign(api.config.groups.reading, {ua: 'chrome', os: 'linux'});
+    await send('refresh');
+    assert.equal(api.registered.size, 1);
+    api[failure] = true;
+    api.config.groups.reading.ua = 'firefox';
+    const state = await send('refresh', {tabId: 1});
+    assert.equal(state.fingerprintReady, false);
+    assert.match(state.error, /加载失败/);
+    assert.equal(api.installed.length, 0);
+    assert.equal(api.registered.size, 0);
+  }
 });

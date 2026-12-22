@@ -21,6 +21,62 @@
     'de-DE': '德语',
     'es-ES': '西班牙语',
   });
+  const fingerprints = Object.freeze({
+    ua: Object.freeze({'': '浏览器原生', chrome: 'Chrome 158', firefox: 'Firefox 161'}),
+    os: Object.freeze({'': '系统原生', windows: 'Windows 10/11', macos: 'macOS', linux: 'Linux'}),
+    screen: Object.freeze({
+      '': '原生屏幕尺寸', '1280x720': '1280 × 720', '1280x800': '1280 × 800',
+      '1366x768': '1366 × 768', '1440x900': '1440 × 900', '1536x864': '1536 × 864',
+      '1600x900': '1600 × 900', '1920x1080': '1920 × 1080', '1920x1200': '1920 × 1200',
+      '2560x1440': '2560 × 1440', '3840x2160': '3840 × 2160',
+    }),
+    timezone: Object.freeze({
+      '': '系统时区', UTC: '协调世界时（UTC）', 'Asia/Shanghai': '上海', 'Asia/Taipei': '台北',
+      'Asia/Hong_Kong': '香港', 'Asia/Tokyo': '东京', 'Asia/Seoul': '首尔',
+      'Asia/Singapore': '新加坡', 'Asia/Kolkata': '加尔各答', 'Europe/London': '伦敦',
+      'Europe/Paris': '巴黎', 'Europe/Berlin': '柏林', 'America/New_York': '纽约',
+      'America/Chicago': '芝加哥', 'America/Los_Angeles': '洛杉矶', 'America/Toronto': '多伦多',
+      'Australia/Sydney': '悉尼',
+    }),
+    cpu: Object.freeze({
+      '': '原生逻辑处理器数', 2: '2 线程', 4: '4 线程', 6: '6 线程', 8: '8 线程',
+      12: '12 线程', 16: '16 线程', 32: '32 线程',
+    }),
+    memory: Object.freeze({'': '原生内存', 1: '1 GB', 2: '2 GB', 4: '4 GB', 8: '8 GB'}),
+    touch: Object.freeze({'': '原生触控点数', 0: '无触控', 5: '5 点触控', 10: '10 点触控'}),
+  });
+  const choices = {font: fonts, language: languages, ...fingerprints};
+  const preferenceKeys = Object.keys(choices);
+  const nativeValues = Object.fromEntries(preferenceKeys.map(key => [key, '']));
+
+  // A partial selection picks the matching desktop preset. Unknown platforms
+  // stay native rather than silently falling back to a different OS or browser.
+  function identity(ua, os, browserUA = '') {
+    if (!ua && !os) return null;
+    if ((!ua || !os) && /Android|iPhone|iPad|Mobile|CrOS/.test(browserUA)) return null;
+    if (!ua) {
+      if (/Firefox\//.test(browserUA)) ua = 'firefox';
+      else if (/Chrome\//.test(browserUA)) ua = 'chrome';
+    }
+    if (!os) {
+      if (/Windows NT/.test(browserUA)) os = 'windows';
+      else if (/Macintosh/.test(browserUA)) os = 'macos';
+      else if (/Linux/.test(browserUA)) os = 'linux';
+    }
+    if (!ua || !os || !Object.hasOwn(fingerprints.ua, ua) || !Object.hasOwn(fingerprints.os, os)) {
+      return null;
+    }
+    const [platform, system, oscpu, token] = {
+      windows: ['Win32', 'Windows', 'Windows NT 10.0; Win64; x64', 'Windows NT 10.0; Win64; x64'],
+      macos: ['MacIntel', 'macOS', 'Intel Mac OS X 10.15',
+        'Macintosh; Intel Mac OS X ' + (ua === 'firefox' ? '10.15' : '10_15_7')],
+      linux: ['Linux x86_64', 'Linux', 'Linux x86_64', 'X11; Linux x86_64'],
+    }[os];
+    const userAgent = ua === 'firefox'
+      ? `Mozilla/5.0 (${token}; rv:161.0) Gecko/20100101 Firefox/161.0`
+      : `Mozilla/5.0 (${token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`;
+    return {ua: userAgent, platform, oscpu, system, key: ua + '-' + os};
+  }
 
   function defaults() {
     return {
@@ -82,12 +138,12 @@
     }
   }
 
-  function preferences(value, optional = false) {
+  function preferences(value, isRule = false) {
     const result = {};
-    for (const [key, choices] of [['font', fonts], ['language', languages]]) {
-      if (optional && !Object.hasOwn(value, key)) continue;
-      if (typeof value[key] !== 'string' || !Object.hasOwn(choices, value[key])) {
-        throw new Error('请选择支持的字体和语言。');
+    for (const key of preferenceKeys) {
+      if ((isRule || Object.hasOwn(fingerprints, key)) && !Object.hasOwn(value, key)) continue;
+      if (typeof value[key] !== 'string' || !Object.hasOwn(choices[key], value[key])) {
+        throw new Error('请选择支持的偏好预设。');
       }
       result[key] = value[key];
     }
@@ -102,7 +158,7 @@
     fields(config.groups, ids);
     for (const id of ids) {
       const group = config.groups[id];
-      fields(group, ['name', 'font', 'language']);
+      fields(group, ['name', ...preferenceKeys]);
       const name = typeof group.name === 'string' ? group.name.trim() : '';
       if (!name || name.length > 32 || /[\u0000-\u001f\u007f]/.test(name)) {
         throw new Error('分组名需为 1 到 32 个字符且不能包含控制字符。');
@@ -114,7 +170,7 @@
     }
     const seen = new Set();
     const rules = Array.from(config.rules, rule => {
-      fields(rule, ['host', 'match', 'group', 'font', 'language']);
+      fields(rule, ['host', 'match', 'group', ...preferenceKeys]);
       const {host, match} = scope(rule);
       const key = match + ':' + host;
       if (seen.has(key)) throw new Error('同一主机的匹配方式重复。');
@@ -129,7 +185,7 @@
 
   // Only use validated configs. Unrepresentable browser hosts keep native settings.
   function resolve(config, input) {
-    const native = {group: 'native', rule: null, font: '', language: ''};
+    const native = {group: 'native', rule: null, ...nativeValues};
     let host;
     try {
       host = normalizeHost(input);
@@ -148,11 +204,9 @@
     }
     if (!rule || rule.group === 'native') return {...native, rule};
     const {group} = rule;
-    return {
-      group, rule,
-      font: rule.font ?? config.groups[group].font,
-      language: rule.language ?? config.groups[group].language,
-    };
+    const result = {group, rule};
+    for (const key of preferenceKeys) result[key] = rule[key] ?? config.groups[group][key] ?? '';
+    return result;
   }
 
   function patterns(rule) {
@@ -163,6 +217,6 @@
   }
 
   globalThis.MoeRules = Object.freeze({
-    defaults, normalizeHost, validate, resolve, patterns, fonts, languages,
+    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, identity,
   });
 })();

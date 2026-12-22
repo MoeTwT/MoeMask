@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'profiles.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -18,32 +18,26 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
     return result;
   }
 
-  function languageRules(config, granted) {
-    const result = [];
-    const values = config.rules.map((rule, index) =>
-      granted[index] && rule.group !== 'native' && (rule.language ?? config.groups[rule.group].language));
-    const parents = config.rules.filter((rule, i) => rule.match === 'subdomains' && values[i]);
-    for (const [index, rule] of config.rules.entries()) {
-      const exact = rule.match === 'exact';
-      const language = values[index];
-      // A native exception must also suppress a less specific header change.
-      if (!language && !parents.some(parent => rule.host.endsWith('.' + parent.host))) continue;
-      const host = rule.host.replaceAll('.', '\\.');
-      const prefix = exact ? '' : '([a-z0-9-]+\\.)+';
-      result.push({
-        id: index + 1,
-        priority: exact ? 1000 : rule.host.length,
-        condition: {
-          regexFilter: '^https?://' + prefix + host + '\\.?(:[0-9]+)?/',
-          resourceTypes: ['main_frame'],
-        },
-        action: language ? {
-          type: 'modifyHeaders',
-          requestHeaders: [{header: 'Accept-Language', operation: 'set', value: language}],
-        } : {type: 'allow'},
-      });
+  // Persistent registrations must survive a sleeping worker. Keep matching
+  // entries in place while reconciling changes to other sites.
+  async function syncScripts(scripts) {
+    const current = (await api.scripting.getRegisteredContentScripts())
+      .filter(script => script.id.startsWith('moe-'));
+    const wanted = new Map(scripts.map(script => [script.id, script]));
+    const obsolete = [];
+    const same = (a = [], b = []) => a.length === b.length && a.every((v, i) => v === b[i]);
+    for (const old of current) {
+      const next = wanted.get(old.id);
+      if (next && same(old.js, next.js) && same(old.matches, next.matches)
+          && same(old.excludeMatches, next.excludeMatches)
+          && old.world === next.world && old.runAt === next.runAt && !old.allFrames) {
+        wanted.delete(old.id);
+      } else {
+        obsolete.push(old.id);
+      }
     }
-    return result;
+    if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
+    if (wanted.size) await api.scripting.registerContentScripts([...wanted.values()]);
   }
 
   async function load() {
@@ -58,23 +52,28 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
     }
     const granted = await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
-    const addRules = languageRules(config, granted);
+    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '');
+    let phase = '页面指纹';
     try {
+      await syncScripts(plan.scripts);
+      phase = 'UA 和语言请求头';
       const current = await dnr.getDynamicRules();
-      if (current.length || addRules.length) {
-        await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules});
+      if (current.length || plan.headers.length) {
+        await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
       }
     } catch {
-      // On rejection the old rules are still active. Remove stale preferences.
-      error = '语言规则加载失败，请检查站点授权和规则数量。';
-      try {
+      // Registration and DNR are distinct APIs. Do not leave only one half of a
+      // profile active when a browser rejects a rule or a quota is exhausted.
+      error = phase + '加载失败，已停用指纹与请求头规则。请检查权限和规则数量。';
+      const cleanup = await Promise.allSettled([syncScripts([]), (async () => {
         const old = await dnr.getDynamicRules();
-        await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});
-      } catch {
-        error = '旧语言规则可能仍在生效，请停用扩展后重试。';
+        if (old.length) await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});
+      })()]);
+      if (cleanup.some(item => item.status === 'rejected')) {
+        error = '旧规则可能仍在生效，请停用扩展后重试。';
       }
     }
-    context = {config, granted, error};
+    context = {config, granted, error, active: plan.active};
   }
 
   // Executed in the top frame's isolated world. Never send the ruleset to the page.
@@ -111,7 +110,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
 
   async function apply(tab, cleanup = false) {
     const {config, granted, error} = context;
-    const state = {fontApplied: false, languageReady: false, error};
+    const state = {fontApplied: false, languageReady: false, fingerprintReady: false, error};
     let font;
     let hostname;
     if (/^https?:\/\//.test(tab.url ?? '')) {
@@ -121,6 +120,11 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
         const index = config.rules.indexOf(choice.rule);
         if (granted[index]) {
           font = choice.font;
+          state.fingerprintReady = Boolean(context.active[index] && !error);
+          if ((choice.ua || choice.os) && !rules.identity(choice.ua, choice.os, globalThis.navigator?.userAgent)) {
+            state.error ||= '未能推断身份预设，请同时选择 UA 和系统。';
+            state.fingerprintReady = false;
+          }
           state.languageReady = Boolean(choice.language && !error);
         } else {
           state.error ||= '尚未授予此站点所需的访问权限。';
@@ -195,7 +199,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js');
   }
 
   async function respond(message) {
-    const state = {fontApplied: false, languageReady: false};
+    const state = {fontApplied: false, languageReady: false, fingerprintReady: false};
     try {
       if (message.type === 'refresh') Object.assign(state, await sync(message.tabId));
       else if (Number.isInteger(message.tabId)) {

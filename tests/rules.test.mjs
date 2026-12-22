@@ -3,11 +3,12 @@ import {test} from 'node:test';
 import '../extension/common/psl.js';
 import '../extension/common/rules.js';
 
-const {defaults, normalizeHost, validate, resolve, patterns} = globalThis.MoeRules;
+const {defaults, normalizeHost, validate, resolve, patterns, fingerprints, identity} = globalThis.MoeRules;
 const exact = (host, group = 'personal') => ({host, group, match: 'exact'});
 const children = (host, group = 'reading') => ({host, group, match: 'subdomains'});
 const config = (...rules) => validate({...defaults(), rules});
-const native = {group: 'native', rule: null, font: '', language: ''};
+const empty = {ua: '', os: '', screen: '', timezone: '', cpu: '', memory: '', touch: ''};
+const native = {group: 'native', rule: null, font: '', language: '', ...empty};
 
 test('defaults are independent and validation does not mutate its input', () => {
   const raw = defaults();
@@ -101,4 +102,72 @@ test('the documented import file works with the shipped engine', async () => {
   assert.equal(resolve(policy, 'blog.example.org').group, 'reading');
   assert.equal(resolve(policy, 'books.example.org').language, 'en-US');
   assert.equal(resolve(policy, 'login.example.org').group, 'native');
+});
+
+test('version 1 stays compatible and each field supports inheritance or an explicit reset', () => {
+  const raw = defaults();
+  raw.rules = [exact('old.example')];
+  assert.deepEqual(validate(raw), raw);
+  const old = resolve(validate(raw), 'old.example');
+  for (const key of Object.keys(empty)) assert.equal(old[key], '');
+
+  const values = {
+    ua: 'firefox', os: 'macos', screen: '1920x1080', timezone: 'Asia/Taipei',
+    cpu: '4', memory: '8', touch: '0',
+  };
+  Object.assign(raw.groups.personal, values);
+  raw.rules.push({...exact('custom.example'), cpu: '8', os: '', timezone: 'UTC'},
+    {...exact('reset.example'), ...empty}, {...exact('native.example', 'native'), ...values});
+  const policy = validate(raw);
+  const custom = resolve(policy, 'custom.example');
+  for (const [key, value] of Object.entries(values)) {
+    assert.equal(resolve(policy, 'old.example')[key], value);
+    assert.equal(resolve(policy, 'reset.example')[key], '');
+    assert.equal(custom[key], raw.rules[1][key] ?? value);
+  }
+  assert.deepEqual(resolve(policy, 'native.example'), {...native, rule: exact('native.example', 'native')});
+  assert.deepEqual(resolve(policy, 'other.example'), native);
+});
+
+test('only documented string presets pass group and rule validation', () => {
+  assert.deepEqual(Object.keys(fingerprints), Object.keys(empty));
+  for (const [key, choices] of Object.entries(fingerprints)) {
+    assert.ok(choices['']);
+    for (const option of Object.keys(choices)) {
+      const policy = config({...exact('a.example'), [key]: option});
+      assert.equal(resolve(policy, 'a.example')[key], option);
+      if (key === 'timezone' && option) new Intl.DateTimeFormat('en', {timeZone: option});
+    }
+    for (const invalid of [0, 4, null, false, ['chrome'], 'constructor', 'arbitrary']) {
+      const raw = defaults();
+      raw.groups.personal[key] = invalid;
+      assert.throws(() => validate(raw));
+      assert.throws(() => config({...exact('a.example'), [key]: invalid}));
+    }
+  }
+});
+
+test('desktop presets agree across UA, platform, OS and partial choices', () => {
+  const expected = {
+    windows: ['Win32', 'Windows', 'Windows NT 10.0; Win64; x64'],
+    macos: ['MacIntel', 'macOS', 'Intel Mac OS X 10.15'],
+    linux: ['Linux x86_64', 'Linux', 'Linux x86_64'],
+  };
+  for (const [os, [platform, system, oscpu]] of Object.entries(expected)) {
+    for (const ua of ['chrome', 'firefox']) {
+      const preset = identity(ua, os);
+      assert.equal(preset.key, ua + '-' + os);
+      assert.deepEqual([preset.platform, preset.system, preset.oscpu], [platform, system, oscpu]);
+      assert.ok(preset.ua.includes(os === 'macos' && ua === 'chrome' ? 'Mac OS X 10_15_7' : oscpu));
+      assert.match(preset.ua, ua === 'chrome' ? /Chrome\/158\.0\.0\.0 Safari\/537\.36$/
+        : /rv:161\.0\) Gecko\/20100101 Firefox\/161\.0$/);
+      const other = ua === 'chrome' ? 'firefox' : 'chrome';
+      assert.deepEqual(identity(ua, '', identity(other, os).ua), preset);
+      assert.deepEqual(identity('', os, identity(ua, os === 'linux' ? 'macos' : 'linux').ua), preset);
+      assert.equal(identity('', '', preset.ua), null);
+    }
+  }
+  assert.equal(identity('firefox', '', 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0 Mobile'), null);
+  assert.equal(identity('', 'linux', 'Unknown'), null);
+  assert.equal(identity('unknown', 'macos'), null);
 });

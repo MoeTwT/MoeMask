@@ -2,6 +2,7 @@
 
 (() => {
   const {api, $, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
+  const {node, fingerprintLabels, hasOverrides, describe} = MoeUI;
   let host, tabId, config, choice;
 
   $('settings').onclick = () => run(() => api.runtime.openOptionsPage());
@@ -9,6 +10,26 @@
     await api.tabs.reload(tabId);
     window.close();
   });
+
+  function showFingerprint(ready) {
+    const {count, values, identity} = describe(choice);
+    $('fingerprintState').textContent = !count ? '原生' :
+      count + ' 项 · ' + (ready ? '已注册，刷新生效' : '未就绪');
+    const rows = Object.entries(fingerprintLabels).map(([key, name]) => {
+      const row = node('div');
+      const overridden = choice.rule && Object.hasOwn(choice.rule, key);
+      const text = node('dd', (overridden ? '单站 · ' : '') + values[key]);
+      if (key === 'memory' && choice.memory && !('deviceMemory' in navigator)) {
+        text.append('（接口不可用）');
+      }
+      if ((key === 'ua' || key === 'os') && choice[key] && !identity) {
+        text.append('（无法联动）');
+      }
+      row.append(node('dt', name), text);
+      return row;
+    });
+    $('fingerprintList').replaceChildren(...rows);
+  }
 
   async function render(type) {
     const state = await sync(type, tabId);
@@ -33,9 +54,10 @@
       (state.fontApplied ? ' · 已应用' : ' · 未应用') : '原生';
     $('languageState').textContent = language ? language +
       (state.languageReady ? ' · 刷新生效' : ' · 未就绪') : '原生';
+    showFingerprint(state.fingerprintReady);
     $('resetSite').hidden = !exact;
     $('grantSite').hidden = permitted;
-    $('reload').hidden = !state.languageReady && type !== 'refresh';
+    $('reload').hidden = !state.languageReady && !state.fingerprintReady && type !== 'refresh';
   }
 
   async function change(group) {
@@ -55,13 +77,13 @@
     button.onclick = () => run(() => {
       if (choice.group === button.dataset.group) return;
       if (choice.rule?.match === 'exact' &&
-          ('font' in choice.rule || 'language' in choice.rule) &&
+          hasOverrides(choice.rule) &&
           !confirm('切换分组会移除此主机的单独偏好。继续吗？')) return;
       return change(button.dataset.group);
     });
   }
   $('resetSite').onclick = () => run(() => {
-    if (('font' in choice.rule || 'language' in choice.rule) &&
+    if (hasOverrides(choice.rule) &&
         !confirm('移除精确规则会同时删除此主机的单独偏好。继续吗？')) return;
     return change();
   });

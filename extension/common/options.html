@@ -41,6 +41,7 @@
             <label>网页字体<select id="personalFont"></select></label>
             <label>请求语言<select id="personalLanguage"></select></label>
           </div>
+          <details class="fingerprint" id="personalFingerprint"></details>
         </div>
         <div class="card" id="reading">
           <label><span class="dot"></span>分组名称<input id="readingName" required autocomplete="off"></label>
@@ -48,9 +49,15 @@
             <label>网页字体<select id="readingFont"></select></label>
             <label>请求语言<select id="readingLanguage"></select></label>
           </div>
+          <details class="fingerprint" id="readingFingerprint"></details>
         </div>
       </div>
-      <p>字体只改变网页显示，无法隐藏已安装的字体。语言只改页面导航的 Accept-Language 请求头，刷新后生效。系统语言和设备信息保持原样。</p>
+      <p>展开「指纹偏好」可选浏览器、系统、分辨率、时区和硬件参数。少见的组合可能让网站更容易识别你。保存后请刷新相关页面。</p>
+      <details class="coverage">
+        <summary>哪些信息仍可能被网站读取？</summary>
+        <p>偏好仅作用于顶层页面。浏览器标识和语言请求头只调整顶层导航请求，Client Hints、Worker 和嵌入页面仍可能反映真实环境。浏览器内核和系统语言保持原样。</p>
+        <p>分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。字体只改变网页显示，无法隐藏已安装的字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。</p>
+      </details>
     </form>
     <section>
       <div class="row">
@@ -83,6 +90,7 @@
         <label>网页字体<select id="ruleFont"></select></label>
         <label>请求语言<select id="ruleLanguage"></select></label>
       </div>
+      <details class="fingerprint" id="ruleFingerprint"></details>
       <p id="editorError" role="alert" hidden></p>
       <button type="submit" class="primary" id="saveRule">保存规则</button>
     </form>

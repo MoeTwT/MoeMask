@@ -76,6 +76,14 @@ def build(root, out, tag=None):
     if root.is_symlink():
         raise ValueError('Source must not be a symlink')
     bundles = {browser: collect(root, browser) for browser in BROWSERS}
+    if (root / 'common' / 'profiles.js').is_file():
+        compiler = Path(__file__).with_name('compile-presets.cjs')
+        entries = json.loads(subprocess.check_output(['node', str(compiler), str(root)]))
+        for files in bundles.values():
+            for name, source in entries.items():
+                if name in files:
+                    raise ValueError(f'Duplicate preset: {name}')
+                files[name] = source.encode('utf-8')
     versions = {validate(files, browser) for browser, files in bundles.items()}
     if len(versions) != 1:
         raise ValueError('Manifest versions differ')

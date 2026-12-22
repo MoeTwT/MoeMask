@@ -18,11 +18,22 @@ class Probe(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self.server.language = self.headers.get('Accept-Language')
+            self.server.ua = self.headers.get('User-Agent')
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
-        self.wfile.write(b'<body style="font-family: sans-serif"><p>Test page</p></body>')
+        # Capture values synchronously, before any deferred or load handlers.
+        self.wfile.write(b'''<!doctype html><script>
+        window.first = {
+          ua: navigator.userAgent, platform: navigator.platform,
+          screen: [screen.width, screen.height, screen.availWidth, screen.availHeight],
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          offset: new Date('2026-07-01T00:00:00Z').getTimezoneOffset(),
+          cpu: navigator.hardwareConcurrency, memory: navigator.deviceMemory ?? null,
+          touch: navigator.maxTouchPoints
+        };
+        </script><body style="font-family: sans-serif"><p>Test page</p></body>''')
 
     def log_message(self, *args):
         pass
@@ -101,10 +112,25 @@ def functional(driver, url, server):
         button.click()
         wait.until(lambda _: button.get_attribute('aria-pressed') == 'true')
     print('RTC controls restored', flush=True)
+    origin = 'http://127.0.0.1:%d/' % server.server_port
+    driver.get(origin)
+    native = driver.execute_script('return window.first')
+    original_ua, original_language = server.ua, server.language
+    driver.get(url + '/options.html')
+    wait.until(lambda d: d.find_element('id', 'readingName').get_attribute('value'))
+    driver.find_element('css selector', '#readingFingerprint summary').click()
+    for field, value in [('Ua', 'firefox'), ('Os', 'windows'), ('Screen', '1920x1080'),
+                         ('Timezone', 'America/New_York'), ('Cpu', '8'), ('Memory', '4'), ('Touch', '5')]:
+        driver.find_element('css selector', f'#reading{field} option[value="{value}"]').click()
+    wait.until(lambda d: d.find_element('id', 'saveGroups').is_enabled())
+    driver.find_element('id', 'saveGroups').click()
+    wait.until(lambda d: not d.find_element('id', 'saveGroups').is_enabled())
     driver.find_element('id', 'addRule').click()
     driver.find_element('id', 'ruleHost').send_keys('127.0.0.1')
     for field, value in [('ruleGroup', 'reading'), ('ruleFont', 'monospace'), ('ruleLanguage', 'ja-JP')]:
         driver.find_element('css selector', f'#{field} option[value="{value}"]').click()
+    driver.find_element('css selector', '#ruleFingerprint summary').click()
+    driver.find_element('css selector', '#ruleCpu option[value="4"]').click()
     driver.find_element('id', 'saveRule').click()
     wait.until(lambda d: '127.0.0.1' in d.find_element('id', 'rules').text)
     state = driver.execute_async_script("MoeUI.api.runtime.sendMessage({type:'refresh'}).then(arguments[0])")
@@ -112,8 +138,17 @@ def functional(driver, url, server):
     settings = driver.current_window_handle
     driver.switch_to.new_window('tab')
     site = driver.current_window_handle
-    driver.get('http://127.0.0.1:%d/' % server.server_port)
+    driver.get(origin)
+    first = driver.execute_script('return window.first')
+    print('First script', first, 'request UA', server.ua, flush=True)
+    assert first['ua'] == server.ua and 'Firefox/161.' in server.ua and 'Windows NT' in server.ua
+    assert first['platform'] == 'Win32' and first['screen'] == [1920, 1080, 1920, 1080]
+    assert first['timezone'] == 'America/New_York' and first['offset'] == 240
+    assert first['cpu'] == 4 and first['touch'] == 5
+    assert first['memory'] == (None if native['memory'] is None else 4)
     assert server.language == 'ja-JP', server.language
+    driver.refresh()
+    assert driver.execute_script('return window.first') == first
     font = "return getComputedStyle(document.querySelector('p')).fontFamily"
     wait.until(lambda d: d.execute_script(font) == 'monospace')
     driver.switch_to.window(settings)
@@ -125,8 +160,9 @@ def functional(driver, url, server):
     driver.switch_to.window(site)
     wait.until(lambda d: d.execute_script(font) == 'sans-serif')
     driver.refresh()
-    assert server.language != 'ja-JP', server.language
-    print('Site font and language applied and restored', flush=True)
+    assert server.language == original_language and server.ua == original_ua
+    assert driver.execute_script('return window.first') == native
+    print('Site font, language and fingerprints applied and restored', flush=True)
 
 
 if __name__ == '__main__':

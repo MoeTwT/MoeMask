@@ -1,6 +1,6 @@
 # MoeMask 设计草案 · 01
 
-> 这是长期设计草案。0.1.0 已交付的能力以 [README](../README.md) 为准。下文的 policy.example.json 用于讨论完整策略，不能直接导入。首版请使用[可导入示例](example-v1.json)。
+> 这是长期设计草案。当前已交付的能力以 [README](../README.md) 为准。下文的 policy.example.json 用于讨论完整策略，不能直接导入。请使用[可导入示例](example-v1.json)。
 
 **首版目标**是让用户知道一个网站用了哪套设置、什么仍然可见、遇到不兼容时如何撤销。先支持桌面版 Firefox 和 Chrome，分别生成 Manifest V3 包。移动端和商店签名另行评估。
 
