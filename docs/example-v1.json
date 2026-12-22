@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "groups": {
+    "personal": { "name": "日常", "font": "system-ui", "language": "" },
+    "reading": { "name": "阅读", "font": "serif", "language": "zh-CN" }
+  },
+  "rules": [
+    { "host": "example.org", "match": "exact", "group": "personal" },
+    { "host": "example.org", "match": "subdomains", "group": "reading" },
+    { "host": "books.example.org", "match": "exact", "group": "reading", "language": "en-US" },
+    { "host": "login.example.org", "match": "exact", "group": "native" }
+  ]
+}

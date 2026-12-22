@@ -40,8 +40,13 @@ jobs:
           else
             python3 scripts/package.py
           fi
+      - name: Install and test both packages in temporary profiles
+        run: |
+          python3 -m venv "$RUNNER_TEMP/moemask-tests"
+          source "$RUNNER_TEMP/moemask-tests/bin/activate"
+          python -m pip install --disable-pip-version-check selenium==4.55.0
+          python -u scripts/smoke.py
       - name: Upload verified bundles
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-bundles

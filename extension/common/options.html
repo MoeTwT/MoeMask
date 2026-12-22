@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置 · MoeMask</title>
+  <link rel="stylesheet" href="ui.css">
+  <script defer src="psl.js"></script>
+  <script defer src="rules.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="options.js"></script>
+</head>
+<body class="options">
+  <header class="top">
+    <div class="bar wrap">
+      <div class="brand"><img src="icons/48.png" alt="">MoeMask</div>
+      <div class="tools">
+        <button id="importConfig">
+          <svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>导入
+        </button>
+        <input type="file" id="importFile" hidden accept=".json,application/json">
+        <button id="exportConfig">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6"/></svg>导出
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>隐私设置</h1>
+    <p>分组与规则只保存在本机。导出的文件包含站点域名，请妥善保管。</p>
+    <div id="notice" role="status" hidden></div>
+    <form id="groups">
+      <div class="row">
+        <h2>分组偏好</h2>
+        <button id="saveGroups" type="submit" disabled>保存分组</button>
+      </div>
+      <div class="columns">
+        <div class="card" id="personal">
+          <label><span class="dot"></span>分组名称<input id="personalName" required autocomplete="off"></label>
+          <div class="columns">
+            <label>网页字体<select id="personalFont"></select></label>
+            <label>请求语言<select id="personalLanguage"></select></label>
+          </div>
+        </div>
+        <div class="card" id="reading">
+          <label><span class="dot"></span>分组名称<input id="readingName" required autocomplete="off"></label>
+          <div class="columns">
+            <label>网页字体<select id="readingFont"></select></label>
+            <label>请求语言<select id="readingLanguage"></select></label>
+          </div>
+        </div>
+      </div>
+      <p>字体只改变网页显示，无法隐藏已安装的字体。语言只改页面导航的 Accept-Language 请求头，刷新后生效。系统语言和设备信息保持原样。</p>
+    </form>
+    <section>
+      <div class="row">
+        <h2>站点规则 <span id="count"></span></h2>
+        <button id="addRule" class="primary"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>添加规则</button>
+      </div>
+      <div id="rules" class="card"></div>
+      <p>精确规则优先，其次匹配最具体的子域规则。未匹配的网站保持原生设置。分组不会切换代理或隔离账号。</p>
+      <details>
+        <summary>管理已授予的网站权限</summary>
+        <p>移除规则不会自动收回网站权限。撤回权限可能影响多个站点，已有规则将保留。</p>
+        <div id="permissions"></div>
+      </details>
+    </section>
+    <section class="card" id="rtc"></section>
+  </main>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="ruleForm">
+      <div class="row">
+        <h2 id="editorTitle">添加规则</h2>
+        <button class="icon" id="cancelEditor" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+      <label>主机名<input id="ruleHost" required placeholder="example.com" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="columns">
+        <label>适用范围<select id="ruleMatch"><option value="exact">仅此主机</option><option value="subdomains">仅子域</option></select></label>
+        <label>所属分组<select id="ruleGroup"></select></label>
+      </div>
+      <p id="scopeHint"></p>
+      <div class="columns" id="overrides">
+        <label>网页字体<select id="ruleFont"></select></label>
+        <label>请求语言<select id="ruleLanguage"></select></label>
+      </div>
+      <p id="editorError" role="alert" hidden></p>
+      <button type="submit" class="primary" id="saveRule">保存规则</button>
+    </form>
+  </dialog>
+</body>
+</html>

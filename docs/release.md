@@ -14,7 +14,16 @@ python3 -m unittest discover -s tests -v
 python3 scripts/package.py
 ```
 
-设计阶段没有 `extension/` 时，常规验证执行示例决策测试和打包器测试，跳过真实打包。标签构建会因缺少源码失败。存在 `extension/` 时，普通验证也要求双端都能打包。
+安装与功能验证需要当前版 Chrome、Firefox 及匹配的 ChromeDriver 和 GeckoDriver。使用独立虚拟环境安装测试依赖。扩展本身没有这些依赖。
+
+```bash
+python3 -m pip install selenium==4.55.0
+python3 scripts/smoke.py
+```
+
+脚本用全新的临时配置文件分别加载两个包，检查设置页、弹窗、默认权限和后台通信。在本地回环测试页检查请求头、页面字体和恢复行为，并测试 WebRTC 设置的写入和撤销。Firefox 在测试配置中允许可选权限提示自动通过。Chrome 无头模式不能确认系统授权弹窗，因此另用一份只为回环主机及隐私设置预授权的临时副本做功能测试。原始 ZIP 不被修改。可用 `CHROME_BIN` 和 `FIREFOX_BIN` 指定浏览器路径。
+
+常规验证和标签构建成功后均保留 3 天的 `release-bundles` 产物。分支及 PR 不接触签名密钥。
 
 ## 扩展源码约定
 
@@ -27,7 +36,7 @@ extension/
   firefox/manifest.json   MV3，background.scripts 指向包内脚本
 ```
 
-检查覆盖 本地文档链接、JS 语法、JSON 解析、清单基本结构、主要资源引用、版本号和 ZIP 可重复性。它无法验证真实安装、隐私效果或商店合规性。M1 在首次打正式标签前须补充双浏览器实际加载和功能测试，见[验收计划](design.md)。
+静态检查覆盖本地文档链接、JS 语法、JSON 解析、清单基本结构、主要资源引用、版本号和 ZIP 可重复性。自动化测试无法证明完整的隐私效果或商店合规性。发布前还需按场景手动核验，见[验收计划](design.md)。
 
 ## Chrome 签名
 

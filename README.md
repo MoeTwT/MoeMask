@@ -1,32 +1,44 @@
-# MoeMask
+# <img src="extension/common/icons/48.png" width="36" alt=""> MoeMask
 
-为 Firefox 和 Chrome 设计的浏览器隐私扩展。用本地规则为不同网站选择隐私偏好，管理 WebRTC，并查看哪些设置已生效。
+使用本地规则管理网站的字体和请求语言，集中控制 WebRTC。支持桌面版 Chrome 与 Firefox。
 
-**项目状态：方案设计中。** 目前没有可安装版本。以下是首版计划，具体支持范围以双浏览器测试结果为准。
+**0.1.0 开发测试版** · Chrome 120+ / Firefox 140+ · 不需要账号，无遥测，无远程规则下载。
 
-## 一套规则，多个浏览场景
+## 安装
 
-你可以把常用网站分到「日常」和「阅读」，也可以自己给分组命名。比如，阅读组统一使用系统界面字体，其中一个电子书网站固定使用衬线字体。弹窗会解释为什么选中这条规则，以及它对当前页面起了什么作用。
+使用对应浏览器的 ZIP。可从已发布的 [Releases](https://github.com/MoeTwT/MoeMask/releases) 或成功的 [Actions](https://github.com/MoeTwT/MoeMask/actions) 运行中获取，也可在仓库根目录执行 `python3 scripts/package.py` 生成到 `dist/`（需要 Python 3.12 和 Node.js 24）。若下载的是 Actions 产物，先解压外层压缩包。
 
-- **站点规则**支持精确主机名、子域和单站例外。未归类网站保留浏览器原生设置。
-- **WebRTC 控制**作用于整个浏览器配置文件。Firefox 可关闭网页的对等连接接口，Chrome 可限制非代理 UDP。两者的效果不同。
-- **本地优先**，默认离线匹配，不上传访问记录，不引入统计脚本。
-- **分开使用不同身份**时，可在两个独立的浏览器配置文件中分别启用顶层导航允许列表，减少误开网站的机会。
+- **Chrome** 解压 `MoeMask-chrome-0.1.0.zip` 到一个保留的位置，打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选中直接包含 `manifest.json` 的文件夹。
+- **Firefox** 打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `MoeMask-firefox-0.1.0.zip`，也可以选择解压后的 `manifest.json`。**退出 Firefox 后需重新载入**，建议先导出配置。标准版永久安装需要 Mozilla 签名。
 
-## 保护范围
+## 两分钟上手
 
-网站仍可能通过账号、IP、设备特征和访问行为识别用户。指定网页字体不会隐藏已安装的字体，修改某个浏览器属性也无法让设备变成另一台机器。MoeMask 不提供网络隧道或匿名保证。
+1. 打开普通网页，点击工具栏里的猫耳面具。选择「日常」或「阅读」，按浏览器提示授予当前主机访问权限。未配置网站保留原有设置。
+2. 打开设置，修改两个分组的名称、字体与语言。也可为一个站点单独选择偏好。语言仅修改顶层导航的 `Accept-Language`，请刷新后查看，网站也可能优先采用账号偏好。
+3. 精确主机优先于子域规则，子域按最长匹配选择。比如为 `example.org` 添加子域规则，再把 `login.example.org` 单独设为「原生」，登录页就不套用分组。子域规则不包含根域，但浏览器的通配授权会覆盖根域。
+4. 在 WebRTC 区域可限制非代理 UDP，Firefox 另可关闭网页对等连接。改变设置可能影响会议或通话，选择「浏览器管理」可撤销扩展的设置。该选项作用于整个浏览器配置文件。
 
-[阅读设计与验收计划](docs/design.md) · [查看规则样例](docs/policy.example.json) · [查看匹配用例](docs/policy.cases.json)
+可以导入[示例配置](docs/example-v1.json)试用。导入会覆盖现有分组和规则，建议先导出备份。导入不会自动授予权限。授权单独管理，删除规则后仍可在设置中撤回。
 
-## 参与设计
+## 隐私和权限
 
-欢迎反馈希望支持的场景。提交问题时，请用虚构域名和脱敏后的设置复现，避免附上个人浏览记录、账号、Cookie 或完整规则备份。
+| 权限 | 用途 |
+| --- | --- |
+| storage | 本地保存配置。导出文件含域名，分享前请检查 |
+| activeTab | 打开弹窗时识别当前网站 |
+| scripting | 对已授权的顶层页面应用和撤销字体样式 |
+| declarativeNetRequestWithHostAccess | 在已授权的主导航请求中设置语言 |
+| HTTP / HTTPS 主机访问（按需） | 对选定主机或子域持续应用规则，覆盖所有端口 |
+| privacy（按需） | 读取、设置及恢复 WebRTC 策略 |
 
-## 许可
+本扩展不上传访问记录。字体偏好仅改变部分正文样式，不能隐藏系统字体。请求语言不会改变 JavaScript 语言、时区或系统设置。Chrome 的限制非代理 UDP 模式仍允许部分连接。浏览器内部页面和受限制的网站无法保证生效。
 
-[MIT](LICENSE)
+**分组不会分离 Cookie、登录身份、IP 或硬件指纹。** 需要隔离不同身份时，建议使用独立浏览器配置文件并分开登录。首版没有实现导航允许列表、UA、屏幕、系统类型或硬件参数覆盖。
 
-## 开发与发布
+## 开发
 
-[本地检查与 GitHub Actions 发布说明](docs/release.md)
+[设计与后续计划](docs/design.md) · [验证与发布](docs/release.md) · [提交问题](https://github.com/MoeTwT/MoeMask/issues)
+
+反馈时请用虚构域名和脱敏后的设置复现，避免附上浏览记录、账号、Cookie 或完整配置备份。
+
+项目代码使用 [MIT 许可证](LICENSE)。随包的 [Public Suffix List 数据](extension/common/psl.js) 遵循 [MPL 2.0](extension/common/PSL-LICENSE.txt)，用于拒绝对公共后缀或多租户托管根域的通配授权。
