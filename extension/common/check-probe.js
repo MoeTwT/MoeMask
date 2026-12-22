@@ -1,0 +1,135 @@
+'use strict';
+
+// This function also runs in a site's MAIN world. It has no extension references,
+// reads only its own test surfaces and returns no image data or audio samples.
+globalThis.MoeProbe = async function measure(expectedOrigin) {
+  if (location.origin !== expectedOrigin) return null;
+
+  function failure(error) {
+    return ['SecurityError', 'NotAllowedError'].includes(error?.name) ? 'denied' : 'error';
+  }
+  function read(getter) {
+    try {
+      const value = getter();
+      if (typeof value === 'string') return value.slice(0, 512);
+      if (Number.isFinite(value)) return String(value);
+    } catch { /* Browser privacy settings and site scripts can restrict individual getters. */ }
+    return '';
+  }
+
+  const values = {
+    ua: read(() => navigator.userAgent),
+    platform: read(() => navigator.platform),
+    oscpu: read(() => navigator.oscpu),
+    language: read(() => navigator.languages.join(' · ')),
+    screen: read(() => screen.width + ' × ' + screen.height),
+    viewport: read(() => innerWidth + ' × ' + innerHeight),
+    dpr: read(() => devicePixelRatio),
+    timezone: read(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+    cpu: read(() => navigator.hardwareConcurrency),
+    memory: read(() => navigator.deviceMemory),
+    touch: read(() => navigator.maxTouchPoints),
+  };
+  try {
+    const hints = navigator.userAgentData;
+    values.uaData = hints ? '可读取' : '接口不可用';
+    if (hints) {
+      values.hints = read(() => hints.brands.map(b => b.brand + ' ' + b.version).join(' · '));
+      values.hintPlatform = read(() => hints.platform);
+      values.entropy = '接口不可用';
+      if (typeof hints.getHighEntropyValues === 'function') {
+        values.entropy = '调用失败';
+        const high = await hints.getHighEntropyValues(['architecture', 'bitness', 'platformVersion']);
+        values.arch = read(() => high.architecture);
+        values.bits = read(() => high.bitness);
+        values.platformVersion = read(() => high.platformVersion);
+        values.entropy = values.arch || values.bits || values.platformVersion ? '返回数据' : '未返回请求字段';
+      }
+    }
+  } catch { /* Do not send an arbitrary website error back to the report. */ }
+
+  // FNV-1a is only a short checksum for comparing two local samples.
+  function checksum(bytes) {
+    let hash = 0x811c9dc5;
+    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193);
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function canvas() {
+    const surface = document.createElement('canvas');
+    surface.width = 160;
+    surface.height = 40;
+    const ctx = surface.getContext('2d');
+    if (!ctx) return 'unavailable';
+    ctx.fillStyle = '#5447ce';
+    ctx.fillRect(4, 6, 42, 27);
+    ctx.fillStyle = '#159b86';
+    ctx.font = '19px sans-serif';
+    ctx.fillText('Aa 0123 你好', 13.5, 25.5);
+    return checksum(ctx.getImageData(0, 0, 160, 40).data);
+  }
+
+  function webgl() {
+    const surface = document.createElement('canvas');
+    surface.width = 48;
+    surface.height = 32;
+    const gl = surface.getContext('webgl2', {antialias: false});
+    if (!gl) return 'unavailable';
+    try {
+      // Draw one full-screen triangle. A constant clear color would not test
+      // the GPU's shader output. Only the detached test canvas is read.
+      const program = gl.createProgram();
+      function shader(type, code) {
+        const item = gl.createShader(type);
+        gl.shaderSource(item, '#version 300 es\n' + code);
+        gl.compileShader(item);
+        gl.attachShader(program, item);
+      }
+      shader(gl.VERTEX_SHADER, `
+        void main() {
+          vec2 pos = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.);
+          gl_Position = vec4(pos, 0., 1.);
+        }`);
+      shader(gl.FRAGMENT_SHADER, `
+        precision mediump float;
+        out vec4 color;
+        void main() {
+          vec2 p = gl_FragCoord.xy / vec2(48., 32.);
+          color = vec4(p, sin(23. * length(p - 0.5)) * 0.5 + 0.5, 1.);
+        }`);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return 'error';
+      gl.useProgram(program);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const pixels = new Uint8Array(48 * 32 * 4);
+      gl.readPixels(0, 0, 48, 32, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return 'error';
+      return checksum(pixels);
+    } finally {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }
+
+  async function audio() {
+    if (typeof OfflineAudioContext !== 'function') return 'unavailable';
+    const context = new OfflineAudioContext(1, 4096, 44100);
+    const tone = context.createOscillator();
+    tone.type = 'triangle';
+    tone.frequency.value = 987;
+    tone.connect(context.createDynamicsCompressor()).connect(context.destination);
+    tone.start();
+    const buffer = await context.startRendering();
+    const samples = buffer.getChannelData(0);
+    return checksum(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+  }
+
+  async function twice(test) {
+    async function sample() {
+      try { return await test(); }
+      catch (error) { return failure(error); }
+    }
+    return [await sample(), await sample()];
+  }
+
+  return {values, canvas: await twice(canvas), webgl: await twice(webgl), audio: await twice(audio)};
+};

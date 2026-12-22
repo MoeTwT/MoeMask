@@ -6,6 +6,10 @@
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
   let host, tabId, config, choice;
 
+  $('check').onclick = () => run(() => {
+    const query = host && Number.isInteger(tabId) ? '?tab=' + tabId : '';
+    return api.tabs.create({url: api.runtime.getURL('check.html') + query});
+  });
   $('settings').onclick = () => run(() => api.runtime.openOptionsPage());
   $('reload').onclick = () => run(async () => {
     await api.tabs.reload(tabId);

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>指纹检测 · MoeMask</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="check.css">
+  <script defer src="check-probe.js"></script>
+  <script defer src="check.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="bar wrap">
+      <div class="brand"><img src="icons/48.png" alt="">MoeMask</div>
+      <a href="options.html">隐私设置 <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="row heading">
+      <h1>指纹检测</h1>
+      <span class="local"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>仅在本机处理</span>
+    </div>
+    <p>查看脚本能读到的浏览器信息，比较两次图像和音频采样结果。MoeMask 不上传或保存检测数据。</p>
+    <section class="card controls" aria-label="选择检测环境">
+      <label for="target">检测环境</label>
+      <div class="row">
+        <select id="target" autocomplete="off" aria-describedby="scope" disabled></select>
+        <button id="refreshTabs" title="更新标签页列表" aria-label="更新标签页列表" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+        </button>
+        <button id="runCheck" class="primary" disabled>开始检测</button>
+      </div>
+      <p id="scope">正在查找已授权的网页…</p>
+    </section>
+    <div class="row feedback">
+      <p id="status" role="status"></p>
+      <button id="clearCheck" class="link" hidden>清空结果</button>
+    </div>
+    <div id="report" hidden>
+      <div class="row">
+        <h2>重复采样</h2>
+        <strong id="source"></strong>
+      </div>
+      <div id="samples"></div>
+      <p>结果来自本次检测中的两次独立采样。摘要一致只表示这两次结果相同，无法据此判断是否匿名。不可用也可能是浏览器或设备不支持。</p>
+      <section class="card environment">
+        <h2>环境读数</h2>
+        <dl id="values"></dl>
+        <h2>客户端提示 <small>Client Hints</small></h2>
+        <dl id="hints"></dl>
+        <p>这里只检测网页脚本可访问的接口，不检测网络请求头。未读到的值可能受权限、浏览器支持或隐私设置影响。</p>
+      </section>
+    </div>
+    <details id="about" open>
+      <summary>检测会读取什么？</summary>
+      <ul>
+        <li>读取浏览器标识、系统、语言、屏幕、时区、硬件和客户端提示，包括架构、位数及系统版本。</li>
+        <li>分别创建测试画布、WebGL 2 场景和离线音频。仅比较样本摘要，不读取网页原有图像，不播放声音，也不使用麦克风。</li>
+        <li>网站检测只在选定标签页的顶层页面运行。网站可以察觉和干预检测。修改站点规则后，请先刷新该网站再检测。</li>
+      </ul>
+    </details>
+  </main>
+</body>
+</html>

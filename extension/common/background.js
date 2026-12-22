@@ -53,9 +53,11 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
     }
     const granted = await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
-    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '');
+    let plan = {active: []};
     let phase = '页面指纹';
     try {
+      const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local);
+      plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds);
       await syncScripts(plan.scripts);
       phase = 'UA、语言及隐私请求规则';
       const current = await dnr.getDynamicRules();

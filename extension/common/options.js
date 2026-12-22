@@ -92,13 +92,15 @@
       box, node('p', '内存需浏览器支持，时区只影响部分时间显示。可在下方设置嵌入页面的保护范围。'));
   }
 
+  $('check').onclick = () => run(() => api.tabs.create({url: api.runtime.getURL('check.html')}));
+
   const guardNotes = {
     hints: '限制已授权网站的常见设备提示和网页脚本读取的 UA 数据，可能影响设备适配。',
     workers: '阻止新建后台线程和注册新服务。已有线程和服务仍可运行，离线功能可能受影响。',
     frames: '按子页面网址匹配脚本。可进一步仅允许同源或阻止所有框架加载，可能影响登录和视频。特殊空白框架可能例外。',
-    canvas: '限制读取像素和导出画布，可能影响截图、绘图和图片编辑。',
-    webgl: '阻止创建 WebGL 上下文，部分地图、游戏和 3D 内容可能无法显示。',
-    audio: '禁用 Web Audio，可能影响网页音效、录音和音频处理。',
+    canvas: '固定模式轻微调整读出的像素和常用导出结果，原画布不变。精确图像处理建议保持原生。',
+    webgl: '固定模式保留 3D 绘制，调整常见像素读取并限制显卡型号查询。禁用可能影响地图或游戏。',
+    audio: '固定模式轻微调整离线渲染和浮点分析结果，保留实时播放。专业音频编辑建议保持原生。',
   };
 
   function previewGuard(id) {
@@ -124,19 +126,21 @@
     status.setAttribute('aria-live', 'polite');
     title.append(status);
     const tools = node('div', '', 'tools');
-    const presets = {block: '一键严格保护', '': '恢复原生'};
+    const presets = {site: '按网站固定', group: '按分组固定', block: '一键严格保护', '': '恢复原生'};
     if (rule) presets.inherit = '跟随分组';
     for (const [value, name] of Object.entries(presets)) {
       const button = node('button', name);
       button.type = 'button';
+      button.dataset.preset = value;
       button.onclick = () => {
-        for (const key of guardKeys) $(field(id, key)).value = value;
+        const keys = ['site', 'group'].includes(value) ? ['canvas', 'webgl', 'audio'] : guardKeys;
+        for (const key of keys) $(field(id, key)).value = value;
         previewGuard(id);
         if (!rule) $('saveGroups').disabled = false;
       };
       tools.append(button);
     }
-    panel.append(title, tools, node('p', '严格保护会同时启用六项限制。保存并刷新后若网站异常，可逐项恢复原生。'));
+    panel.append(title, tools, node('p', '固定按钮只调整 Canvas、WebGL 和 Web Audio。按网站为每个主机单独生成，按分组会让同组网站更容易关联。严格保护会阻止这三项并启用其余三项限制。保存后请刷新网页。'));
     for (const key of guardKeys) {
       const row = node('div', '', 'guardOption');
       const label = node('label', guardLabels[key]);

@@ -75,7 +75,8 @@ def install(browser, package, folder, *, grant_test_site=False):
             # additional throwaway copy with only the loopback test site granted.
             manifest['permissions'].append('privacy')
             manifest.pop('optional_permissions')
-            manifest['host_permissions'] = ['http://127.0.0.1/*', 'https://127.0.0.1/*']
+            manifest['host_permissions'] = [scheme + '://' + host + '/*'
+                                            for scheme in ('http', 'https') for host in ('127.0.0.1', 'localhost')]
             (folder / 'manifest.json').write_text(json.dumps(manifest))
         options = webdriver.ChromeOptions()
         options.enable_webextensions = True
@@ -137,6 +138,112 @@ def check_csp(driver, tag, path, directive):
     """, tag, path, directive)
 
 
+def media_sample(driver):
+    result = driver.execute_async_script("""
+      const done = arguments[0];
+      (async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 48; canvas.height = 16;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#345678';
+        context.fillRect(0,0,48,16);
+        const pixels = () => context.getImageData(0,0,48,16).data.join(',');
+        const first = pixels(), encoded = canvas.toDataURL();
+        const gl = document.createElement('canvas').getContext('webgl');
+        let gpu = null;
+        if (gl) {
+          const data = new Uint8Array(16 * 16 * 4);
+          gl.clearColor(.3,.4,.5,1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.readPixels(0,0,16,16,gl.RGBA,gl.UNSIGNED_BYTE,data);
+          gpu = data.join(',');
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
+        const audio = new OfflineAudioContext(1,512,44100);
+        const wave = audio.createOscillator();
+        wave.connect(audio.destination);
+        wave.start();
+        const buffer = await audio.startRendering();
+        const sound = buffer.getChannelData(0).join(',');
+        if (first !== pixels() || encoded !== canvas.toDataURL() ||
+            sound !== buffer.getChannelData(0).join(',')) throw Error('Unstable read');
+        if (Object.hasOwn(window, Symbol.for('MoeMask.site')) ||
+            Object.hasOwn(window, Symbol.for('MoeMask.group'))) throw Error('Unfinished registration');
+        done({first, encoded, sound, gpu});
+      })().catch(error => done({error: String(error)}));
+    """)
+    assert 'error' not in result, result.get('error')
+    assert result['encoded'].startswith('data:image/png')
+    return result
+
+
+def check_fixed(driver, url, origin, settings, site):
+    wait = WebDriverWait(driver, 12)
+    other = origin.replace('127.0.0.1', 'localhost')
+    native = media_sample(driver)
+    driver.switch_to.window(settings)
+    driver.get(url + '/options.html')
+    wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
+    for host in ('127.0.0.1', 'localhost'):
+        driver.find_element('id', 'addRule').click()
+        driver.find_element('id', 'ruleHost').send_keys(host)
+        driver.find_element('id', 'saveRule').click()
+        wait.until(lambda d: host in d.find_element('id', 'rules').text)
+    for mode in ('site', 'group'):
+        panel = driver.find_element('id', 'personalGuard')
+        if not panel.get_attribute('open'):
+            panel.find_element('css selector', 'summary').click()
+        panel.find_element('css selector', f'[data-preset={mode}]').click()
+        driver.execute_script("document.getElementById('saveGroups').scrollIntoView({block:'center'})")
+        driver.find_element('id', 'saveGroups').click()
+        wait.until(lambda d: not d.find_element('id', 'saveGroups').is_enabled())
+        state = driver.execute_async_script("MoeUI.api.runtime.sendMessage({type:'refresh'}).then(arguments[0])")
+        assert not state.get('error'), state
+        driver.switch_to.window(site)
+        driver.get(origin)
+        current = media_sample(driver)
+        driver.refresh()
+        again = media_sample(driver)
+        driver.get(other)
+        second = media_sample(driver)
+        for key in native:
+            if key == 'gpu' and native[key] is None:
+                continue
+            assert current[key] and second[key] and current[key] != native[key], ('native', mode, key)
+            assert current[key] == again[key], ('refresh', mode, key)
+            # Firefox can encode the same pixels using different PNG bytes
+            # across origins. Compare the raw pixels across hosts instead.
+            if key != 'encoded' or mode == 'site':
+                assert (current[key] == second[key]) == (mode == 'group'), ('scope', mode, key)
+        print('Stable media samples', mode, 'native WebGL available:', native['gpu'] is not None, flush=True)
+        driver.switch_to.window(settings)
+
+    # The report must measure both the extension and an authorized, protected
+    # top-level document. It must never run automatically when a page opens.
+    tab_id = driver.execute_async_script("""
+      const [origin, done] = arguments;
+      MoeUI.api.tabs.query({currentWindow:true}).then(tabs => done(tabs.find(t => t.url === origin)?.id));
+    """, other)
+    assert isinstance(tab_id, int)
+    driver.get(url + '/check.html?tab=' + str(tab_id))
+    wait.until(lambda d: d.find_element('id', 'runCheck').is_enabled())
+    assert driver.find_element('id', 'target').get_attribute('value') == str(tab_id)
+    for target in (other.rstrip('/'), '扩展本地环境'):
+        if target == '扩展本地环境':
+            driver.find_element('css selector', '#target option[value=local]').click()
+        assert not driver.find_element('id', 'report').is_displayed()
+        driver.find_element('id', 'runCheck').click()
+        wait.until(lambda d: d.find_element('id', 'runCheck').is_enabled())
+        assert driver.find_element('id', 'report').is_displayed(), driver.find_element('id', 'status').text
+        assert driver.find_element('id', 'source').text == target
+        for field in ('canvas', 'audio', 'webgl'):
+            value = driver.find_element('id', field + 'State').text
+            assert value == '两次一致' or (field == 'webgl' and value == '不可用'), (target, field, value)
+        driver.find_element('id', 'clearCheck').click()
+        assert not driver.find_element('id', 'report').is_displayed()
+    print('On-demand local and site measurements passed', flush=True)
+
+
 def functional(driver, url, server):
     wait = WebDriverWait(driver, 10)
     driver.get(url + '/options.html')
@@ -161,7 +268,7 @@ def functional(driver, url, server):
                          ('Timezone', 'America/New_York'), ('Cpu', '8'), ('Memory', '4'), ('Touch', '5')]:
         driver.find_element('css selector', f'#reading{field} option[value="{value}"]').click()
     driver.find_element('css selector', '#readingGuard summary').click()
-    driver.find_element('css selector', '#readingGuard button').click()
+    driver.find_element('css selector', '#readingGuard [data-preset=block]').click()
     wait.until(lambda d: d.find_element('id', 'saveGroups').is_enabled())
     driver.find_element('id', 'saveGroups').click()
     wait.until(lambda d: not d.find_element('id', 'saveGroups').is_enabled())
@@ -243,6 +350,7 @@ def functional(driver, url, server):
     for field in ('uaData', 'highEntropy', 'pixel', 'encode', 'worker', 'offline'):
         assert restored[field] == original_guards[field], (restored, original_guards)
     print('Site preferences and API protections applied and restored', flush=True)
+    check_fixed(driver, url, origin, settings, site)
 
 
 if __name__ == '__main__':

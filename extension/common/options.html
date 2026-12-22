@@ -15,6 +15,7 @@
     <div class="bar wrap">
       <div class="brand"><img src="icons/48.png" alt="">MoeMask</div>
       <div class="tools">
+        <button id="check"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>指纹检测</button>
         <button id="importConfig">
           <svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>导入
         </button>
@@ -54,7 +55,7 @@
           <details class="fingerprint guard" id="readingGuard"></details>
         </div>
       </div>
-      <p>「指纹偏好」调整网站读到的部分信息。「防止指纹读取」可分别限制六类接口和请求。少见的组合可能让网站更容易识别你。保存后请刷新相关页面。</p>
+      <p>「指纹偏好」调整网站读到的部分信息。「防止指纹读取」支持按网站或分组固定媒体指纹，也可分别限制接口和请求。少见的组合可能让网站更容易识别你。保存后请刷新相关页面。</p>
       <details class="coverage">
         <summary>哪些信息仍可能被网站读取？</summary>
         <p>浏览器内核和系统语言保持原样。已运行的后台线程、未获授权的站点和特殊空白框架可能仍会暴露真实信息。子页面按自己的网址匹配脚本，不能假设它会沿用父页面的偏好。</p>

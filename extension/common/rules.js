@@ -21,13 +21,14 @@
     'de-DE': '德语',
     'es-ES': '西班牙语',
   });
+  const fixed = {'': '保持原生', site: '按网站固定', group: '按分组固定'};
   const protections = Object.freeze({
     hints: Object.freeze({'': '保持原生', block: '限制设备提示'}),
     workers: Object.freeze({'': '保持原生', block: '阻止新建'}),
     frames: Object.freeze({'': '仅顶层页面', match: '保护匹配的框架', same: '只允许同源', block: '阻止框架加载'}),
-    canvas: Object.freeze({'': '保持原生', block: '阻止读取与导出'}),
-    webgl: Object.freeze({'': '保持原生', block: '禁用 WebGL'}),
-    audio: Object.freeze({'': '保持原生', block: '禁用 Web Audio'}),
+    canvas: Object.freeze({...fixed, block: '阻止读取与导出'}),
+    webgl: Object.freeze({...fixed, block: '禁用 WebGL'}),
+    audio: Object.freeze({...fixed, block: '禁用 Web Audio'}),
   });
   const fingerprints = Object.freeze({
     ua: Object.freeze({'': '浏览器原生', chrome: 'Chrome 158', firefox: 'Firefox 161'}),

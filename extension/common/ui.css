@@ -123,7 +123,7 @@ dt svg { width: 16px; height: 16px; }
 .options main { padding-block: 28px 50px; }
 .options main > section, #groups { margin-top: 28px; }
 .options .row { margin-bottom: 13px; }
-.options #notice { position: sticky; top: 8px; z-index: 1; }
+.options #notice { scroll-margin-top: 8px; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 label { display: block; min-width: 0; font-size: 13px; font-weight: 550; }
 label + .columns, #overrides { margin-top: 14px; }
@@ -195,4 +195,5 @@ dialog::backdrop { background: #1e1b3652; }
   .guardOption label { grid-template-columns: 1fr; gap: 4px; }
   .top button { padding-inline: 9px; }
   .top svg { display: none; }
+  .top .bar { height: auto; flex-wrap: wrap; padding-block: 10px; }
 }

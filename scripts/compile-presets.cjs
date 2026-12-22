@@ -9,10 +9,13 @@ const root = resolve(process.argv[2], 'common');
 require(join(root, 'rules.js'));
 require(join(root, 'profiles.js'));
 const files = Object.create(null);
-for (const {field, path, value} of MoeProfiles.presets()) {
+const inject = field => readFileSync(join(__dirname, 'inject', field + '.js'), 'utf8').trim();
+for (const {field, path, value, handlers} of MoeProfiles.presets()) {
   if (!/^profiles\/[A-Za-z0-9_+-]+\.js$/.test(path) || path in files) throw Error(path);
-  const fn = readFileSync(join(__dirname, 'inject', field + '.js'), 'utf8').trim();
-  const source = "'use strict';\n" + fn + '(' + JSON.stringify(value) + ');\n';
+  const fn = inject(field);
+  const args = [JSON.stringify(value)];
+  if (handlers) args.push('{' + handlers.map(name => name + ':' + inject(name)).join(',') + '}');
+  const source = "'use strict';\n" + fn + '(' + args.join(',') + ');\n';
   new Script(source, {filename: path});
   files[path] = source;
 }

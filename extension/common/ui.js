@@ -70,6 +70,12 @@ globalThis.MoeUI = (() => {
   function guardSummary(profile) {
     const count = guardKeys.filter(key => profile[key]).length;
     if (guardKeys.every(key => profile[key] === 'block')) return '严格保护';
+    for (const mode of ['site', 'group']) {
+      if (['canvas', 'webgl', 'audio'].every(key => profile[key] === mode)) {
+        const extra = count > 3 ? ' + ' + (count - 3) + ' 项' : '';
+        return MoeRules.protections.canvas[mode] + extra;
+      }
+    }
     return count ? '已选 ' + count + ' 项' : '原生';
   }
 

@@ -1,0 +1,50 @@
+.wrap { max-width: 870px; }
+main.wrap { padding-block: 32px 48px; }
+a { color: var(--accent); font-weight: 550; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.local { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #11746a; }
+.local svg { width: 16px; height: 16px; }
+.controls { margin-top: 24px; }
+.controls .row { margin-top: 7px; }
+.controls p { margin-top: 12px; }
+.controls button, .controls select { height: 40px; margin-top: 0; }
+.controls button, #clearCheck { flex: none; }
+#refreshTabs { padding-inline: 10px; }
+#runCheck { min-width: 110px; }
+.primary:disabled { opacity: .6; }
+.feedback { min-height: 50px; }
+#status { margin-top: 0; }
+#status.error { color: #a53947; }
+#source { color: var(--muted); font-size: 13px; font-weight: 500; text-align: right; }
+#report h2 { flex: none; }
+#samples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+#samples .card { padding: 16px; }
+#samples h3 { margin: 0; font-size: 15px; }
+#samples p { margin: 3px 0 14px; font-size: 12px; }
+#samples .row { flex-wrap: wrap; gap: 5px; }
+.badge.same { color: #11695f; background: #e2f5ef; }
+.badge.different { background: #fff0dc; color: #8d5017; }
+.badge.unknown { color: #575365; background: #eeeae6; }
+dl div { padding-block: 9px; }
+dl div + div { border-top: 1px solid var(--line); }
+dt { flex: none; }
+dd { min-width: 0; text-align: right; overflow-wrap: anywhere; unicode-bidi: isolate; }
+#samples dl { font-size: 13px; }
+#samples dd { font-family: ui-monospace, monospace; }
+#samples dl div:last-child { padding-bottom: 0; }
+.environment { padding: 22px; margin-top: 24px; }
+.environment dl { margin-top: 8px; }
+.environment dl + h2 { margin-top: 22px; }
+.environment small { color: var(--muted); font-weight: 400; }
+#about { margin-top: 18px; }
+#about summary { font-size: 14px; font-weight: 550; }
+ul { color: var(--muted); padding-left: 20px; font-size: 13px; }
+li + li { margin-top: 7px; }
+@media (max-width: 700px) {
+  #samples { grid-template-columns: 1fr; }
+  .controls .row { flex-wrap: wrap; }
+  .controls select { flex: 1; }
+  #runCheck { width: 100%; }
+  .environment dl div { align-items: start; }
+  dt { max-width: 42%; }
+}
