@@ -151,6 +151,15 @@ details { margin-top: 10px; }
 .fingerprint .columns { margin-top: 14px; }
 .fingerprint .link { align-self: end; min-height: 39px; }
 .fingerprint p { font-size: 12px; }
+.guard .tools { margin-top: 13px; flex-wrap: wrap; }
+.guard button { font-size: 13px; padding: 6px 10px; }
+.guard button:first-child { color: var(--accent); background: var(--wash); border-color: transparent; }
+.guard button:first-child:hover { color: white; background: var(--accent); }
+.guardOption { padding-top: 12px; }
+.guardOption + .guardOption { border-top: 1px solid var(--line); margin-top: 12px; }
+.guardOption label { display: grid; grid-template-columns: 1fr 62%; align-items: center; gap: 8px; }
+.guardOption select { margin-top: 0; }
+.guardOption p { margin-top: 5px; }
 .preview {
   margin-top: 12px;
   padding: 12px;
@@ -166,10 +175,10 @@ details { margin-top: 10px; }
   font-size: 12px;
 }
 #groups > .columns { align-items: start; }
-#fingerprintList { margin: 8px 0; font-size: 12px; }
-#fingerprintList div + div { margin-top: 4px; }
-#fingerprintList dd { text-align: right; }
-#fingerprintList dt { flex: none; }
+.popup .fingerprint dl { margin: 8px 0; font-size: 12px; }
+.popup .fingerprint dl div + div { margin-top: 4px; }
+.popup .fingerprint dd { text-align: right; }
+.popup .fingerprint dt { flex: none; }
 #permissions { margin: 0 12px; }
 .options #rtc .switch { max-width: 480px; }
 dialog { width: min(500px, 96%); color: inherit; padding: 24px; }
@@ -183,6 +192,7 @@ dialog::backdrop { background: #1e1b3652; }
 }
 @media (max-width: 430px) {
   .columns { grid-template-columns: 1fr; }
+  .guardOption label { grid-template-columns: 1fr; gap: 4px; }
   .top button { padding-inline: 9px; }
   .top svg { display: none; }
 }

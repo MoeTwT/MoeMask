@@ -19,10 +19,16 @@ class Probe(BaseHTTPRequestHandler):
         if self.path == '/':
             self.server.language = self.headers.get('Accept-Language')
             self.server.ua = self.headers.get('User-Agent')
+        if self.path in ('/', '/frame', '/probe'):
+            self.server.hints[self.path] = [h for h in self.headers if h.lower().startswith('sec-ch-ua')]
         self.send_response(200)
+        self.send_header('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version')
+        self.send_header('Content-Security-Policy', "object-src 'none'; img-src 'none'")
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
+        if self.path == '/probe':
+            return
         # Capture values synchronously, before any deferred or load handlers.
         self.wfile.write(b'''<!doctype html><script>
         window.first = {
@@ -32,6 +38,25 @@ class Probe(BaseHTTPRequestHandler):
           offset: new Date('2026-07-01T00:00:00Z').getTimezoneOffset(),
           cpu: navigator.hardwareConcurrency, memory: navigator.deviceMemory ?? null,
           touch: navigator.maxTouchPoints
+        };
+        function probe(fn) {
+          try { fn(); return 'ok'; } catch (e) { return e.name; }
+        }
+        const drawing = document.createElement('canvas');
+        const ctx = drawing.getContext('2d');
+        ctx.fillRect(0,0,1,1);
+        window.guards = {
+          uaData: typeof navigator.userAgentData,
+          highEntropy: typeof window.NavigatorUAData?.prototype.getHighEntropyValues,
+          pixel: probe(() => ctx.getImageData(0,0,1,1)),
+          encode: probe(() => drawing.toDataURL()),
+          gl: !!document.createElement('canvas').getContext('webgl'),
+          offline: probe(() => new OfflineAudioContext(1, 128, 44100)),
+          worker: probe(() => {
+            const src = URL.createObjectURL(new Blob(['close()'], {type:'text/javascript'}));
+            new Worker(src).terminate();
+            URL.revokeObjectURL(src);
+          }),
         };
         </script><body style="font-family: sans-serif"><p>Test page</p></body>''')
 
@@ -100,6 +125,18 @@ def check(driver, url):
     assert driver.find_element('id', 'host').text == '此页面不可用'
 
 
+def check_csp(driver, tag, path, directive):
+    assert driver.execute_async_script("""
+      const [tag, path, directive, done] = arguments;
+      const element = document.createElement(tag);
+      document.addEventListener('securitypolicyviolation', ev => {
+        if (ev.effectiveDirective === directive) done(true);
+      });
+      element.src = path;
+      document.body.append(element);
+    """, tag, path, directive)
+
+
 def functional(driver, url, server):
     wait = WebDriverWait(driver, 10)
     driver.get(url + '/options.html')
@@ -116,12 +153,15 @@ def functional(driver, url, server):
     driver.get(origin)
     native = driver.execute_script('return window.first')
     original_ua, original_language = server.ua, server.language
+    original_guards = driver.execute_script('return window.guards')
     driver.get(url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'readingName').get_attribute('value'))
     driver.find_element('css selector', '#readingFingerprint summary').click()
     for field, value in [('Ua', 'firefox'), ('Os', 'windows'), ('Screen', '1920x1080'),
                          ('Timezone', 'America/New_York'), ('Cpu', '8'), ('Memory', '4'), ('Touch', '5')]:
         driver.find_element('css selector', f'#reading{field} option[value="{value}"]').click()
+    driver.find_element('css selector', '#readingGuard summary').click()
+    driver.find_element('css selector', '#readingGuard button').click()
     wait.until(lambda d: d.find_element('id', 'saveGroups').is_enabled())
     driver.find_element('id', 'saveGroups').click()
     wait.until(lambda d: not d.find_element('id', 'saveGroups').is_enabled())
@@ -131,6 +171,8 @@ def functional(driver, url, server):
         driver.find_element('css selector', f'#{field} option[value="{value}"]').click()
     driver.find_element('css selector', '#ruleFingerprint summary').click()
     driver.find_element('css selector', '#ruleCpu option[value="4"]').click()
+    driver.find_element('css selector', '#ruleGuard summary').click()
+    driver.find_element('css selector', '#ruleFrames option[value="same"]').click()
     driver.find_element('id', 'saveRule').click()
     wait.until(lambda d: '127.0.0.1' in d.find_element('id', 'rules').text)
     state = driver.execute_async_script("MoeUI.api.runtime.sendMessage({type:'refresh'}).then(arguments[0])")
@@ -147,10 +189,45 @@ def functional(driver, url, server):
     assert first['cpu'] == 4 and first['touch'] == 5
     assert first['memory'] == (None if native['memory'] is None else 4)
     assert server.language == 'ja-JP', server.language
+    expected = dict(uaData='undefined', highEntropy='undefined', pixel='SecurityError',
+                    encode='SecurityError', gl=False, offline='NotAllowedError', worker='SecurityError')
+    guards = driver.execute_script('return window.guards')
+    print('Protected page', guards, flush=True)
+    assert guards == expected and not server.hints['/'], (guards, server.hints)
+    info = driver.execute_async_script('''
+      const done = arguments[0];
+      fetch('/probe').then(r => done([r.headers.get('Accept-CH'), r.headers.get('Content-Security-Policy')]));
+    ''')
+    assert not server.hints['/probe'] and info == [None, "object-src 'none'; img-src 'none'"], (server.hints, info)
+    frame = driver.execute_async_script('''
+      const done = arguments[0], child = document.createElement('iframe');
+      child.src = '/frame';
+      child.onload = () => done([child.contentWindow.first,child.contentWindow.guards]);
+      document.body.append(child);
+    ''')
+    assert frame == [first, expected] and not server.hints['/frame'], (frame, server.hints)
+    # Both the site's image policy and the extension's frame policy must apply.
+    check_csp(driver, 'img', '/blocked-image', 'img-src')
+    check_csp(driver, 'iframe', origin.replace('127.0.0.1', 'localhost') + 'other', 'frame-src')
     driver.refresh()
     assert driver.execute_script('return window.first') == first
     font = "return getComputedStyle(document.querySelector('p')).fontFamily"
     wait.until(lambda d: d.execute_script(font) == 'monospace')
+    # Removing the site override restores the group's strict frame policy.
+    driver.switch_to.window(settings)
+    state = driver.execute_async_script("""
+      const done = arguments[0];
+      (async () => {
+        const config = await MoeUI.read();
+        delete config.rules[0].frames;
+        await MoeUI.api.storage.local.set({config});
+        done(await MoeUI.api.runtime.sendMessage({type:'refresh'}));
+      })().catch(e => done({error:e.message}));
+    """)
+    assert not state.get('error'), state
+    driver.switch_to.window(site)
+    driver.refresh()
+    check_csp(driver, 'iframe', '/frame', 'frame-src')
     driver.switch_to.window(settings)
     driver.execute_async_script("""
       const done = arguments[0];
@@ -162,11 +239,15 @@ def functional(driver, url, server):
     driver.refresh()
     assert server.language == original_language and server.ua == original_ua
     assert driver.execute_script('return window.first') == native
-    print('Site font, language and fingerprints applied and restored', flush=True)
+    restored = driver.execute_script('return window.guards')
+    for field in ('uaData', 'highEntropy', 'pixel', 'encode', 'worker', 'offline'):
+        assert restored[field] == original_guards[field], (restored, original_guards)
+    print('Site preferences and API protections applied and restored', flush=True)
 
 
 if __name__ == '__main__':
     with ThreadingHTTPServer(('127.0.0.1', 0), Probe) as probe:
+        probe.hints = {}
         Thread(target=probe.serve_forever, daemon=True).start()
         for name in ('firefox', 'chrome'):
             package, = Path('dist').glob(f'MoeMask-{name}-*.zip')

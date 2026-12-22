@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import '../extension/common/psl.js';
 import '../extension/common/rules.js';
+import '../extension/common/hints.js';
+import '../extension/common/isolation.js';
 import '../extension/common/profiles.js';
 
 const root = {host: 'example.org', match: 'subdomains', group: 'personal'};
@@ -54,4 +56,72 @@ test('exact, native and unauthorized overrides prevent wider profile fallback', 
   const denied = plan([root, sub], [true, false]);
   assert.equal(scriptsFor(denied.scripts, 'wiki.docs.example.org').length, 0);
   assert.equal(scriptsFor(denied.scripts, sub.host).length, 1);
+});
+
+const strict = Object.fromEntries(Object.keys(MoeRules.protections).map(key => [key, 'block']));
+
+test('privacy controls are opt in, inherit separately, and reset on exact exceptions', () => {
+  const source = MoeRules.defaults();
+  source.rules.push(root, {...exact, group: 'personal', workers: '', canvas: '', frames: 'same'});
+  const before = MoeRules.validate(source);
+  assert.deepEqual(MoeProfiles.plan(before, [true, true], '').scripts, []);
+  Object.assign(source.groups.personal, strict);
+  const config = MoeRules.validate(source);
+  const {scripts, headers} = MoeProfiles.plan(config, [true, true], '');
+  const [child] = scriptsFor(scripts, exact.host);
+  assert.equal(child.allFrames, true);
+  assert.equal(child.matchOriginAsFallback, true);
+  assert.ok(child.js.includes('profiles/audio-block.js'));
+  assert.ok(!child.js.includes('profiles/workers-block.js'));
+  assert.ok(!child.js.includes('profiles/canvas-block.js'));
+  const childNetwork = headers.filter(r => r.priority === 1001);
+  assert.equal(childNetwork.length, 3);
+  for (const {condition, action} of childNetwork) {
+    const csp = action.responseHeaders.find(h => h.header === 'Content-Security-Policy');
+    if (condition.resourceTypes) assert.equal(csp.value, "frame-src 'self'");
+    else assert.equal(csp, undefined);
+    assert.ok(action.requestHeaders.some(h => h.header === 'Sec-CH-UA' && h.operation === 'remove'));
+  }
+  const denied = MoeProfiles.plan(config, [false, false], '');
+  assert.deepEqual(denied.headers, []);
+  assert.deepEqual(denied.scripts, []);
+});
+
+test('native exceptions stop network restrictions on frames, subresources and main documents', () => {
+  const {scripts, headers} = plan([{...root, ...strict}, exact]);
+  assert.equal(scriptsFor(scripts, exact.host).length, 0);
+  const exceptions = headers.filter(r => r.priority === 1000);
+  assert.equal(exceptions.length, 3);
+  assert.ok(exceptions.every(r => r.action.type === 'allow'));
+  assert.equal(new Set(headers.map(r => r.id)).size, headers.length);
+  const resources = headers.find(r => r.action.type === 'modifyHeaders' && r.condition.excludedResourceTypes);
+  assert.ok(resources.action.requestHeaders.every(h => h.operation === 'remove'));
+  assert.ok(resources.action.responseHeaders.every(h => h.operation === 'remove'));
+});
+
+test('CSP-only settings need no extra script, and selecting no profile remains inert', () => {
+  const config = MoeRules.defaults();
+  config.rules.push({...root, frames: 'block'});
+  const {scripts, headers, active} = MoeProfiles.plan(config, [true], '');
+  assert.equal(scripts.length, 0);
+  assert.equal(active[0], true);
+  assert.equal(headers.length, 2);
+  for (const {action} of headers) {
+    assert.equal(action.requestHeaders, undefined);
+    assert.equal(action.responseHeaders[0].value, "frame-src 'none'");
+  }
+  config.rules[0].frames = '';
+  assert.deepEqual(MoeProfiles.plan(config, [true], ''), {scripts: [], headers: [], active: [false]});
+});
+
+test('matching frames can apply a navigation language even without any page scripts', () => {
+  const config = MoeRules.defaults();
+  config.rules.push({...root, frames: 'match'});
+  assert.deepEqual(MoeProfiles.plan(config, [true], ''), {scripts: [], headers: [], active: [false]});
+  config.rules[0].language = 'ja-JP';
+  const {scripts, headers, active} = MoeProfiles.plan(config, [true], '');
+  assert.equal(scripts.length, 0);
+  assert.equal(active[0], true);
+  assert.deepEqual(headers.map(h => h.condition.resourceTypes), [['main_frame'], ['sub_frame']]);
+  assert.ok(headers.every(h => h.action.requestHeaders[0].value === 'ja-JP'));
 });

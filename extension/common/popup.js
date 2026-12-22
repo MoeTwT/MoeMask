@@ -3,6 +3,7 @@
 (() => {
   const {api, $, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
   const {node, fingerprintLabels, hasOverrides, describe} = MoeUI;
+  const {guardLabels, guardKeys, guardSummary} = MoeUI;
   let host, tabId, config, choice;
 
   $('settings').onclick = () => run(() => api.runtime.openOptionsPage());
@@ -31,6 +32,23 @@
     $('fingerprintList').replaceChildren(...rows);
   }
 
+  function showGuard(ready, permitted) {
+    const noFramePrefs = choice.frames === 'match' && !choice.language && !describe(choice).count
+      && !guardKeys.some(key => key !== 'frames' && choice[key]);
+    const status = !permitted ? '待授权' : noFramePrefs ? '未选择可应用的偏好' :
+      ready ? '刷新后验证' : '未就绪';
+    $('guardState').textContent = guardKeys.some(key => choice[key]) ?
+      guardSummary(choice) + ' · ' + status : '原生';
+    const rows = guardKeys.map(key => {
+      const row = node('div');
+      const overridden = choice.rule && Object.hasOwn(choice.rule, key);
+      const value = MoeRules.protections[key][choice[key] ?? ''];
+      row.append(node('dt', guardLabels[key]), node('dd', (overridden ? '单站 · ' : '') + value));
+      return row;
+    });
+    $('guardList').replaceChildren(...rows);
+  }
+
   async function render(type) {
     const state = await sync(type, tabId);
     if (!host) return;
@@ -55,6 +73,7 @@
     $('languageState').textContent = language ? language +
       (state.languageReady ? ' · 刷新生效' : ' · 未就绪') : '原生';
     showFingerprint(state.fingerprintReady);
+    showGuard(state.fingerprintReady && !state.error, permitted);
     $('resetSite').hidden = !exact;
     $('grantSite').hidden = permitted;
     $('reload').hidden = !state.languageReady && !state.fingerprintReady && type !== 'refresh';

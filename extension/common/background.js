@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'profiles.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hints.js', 'isolation.js', 'profiles.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -30,7 +30,8 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'pr
       const next = wanted.get(old.id);
       if (next && same(old.js, next.js) && same(old.matches, next.matches)
           && same(old.excludeMatches, next.excludeMatches)
-          && old.world === next.world && old.runAt === next.runAt && !old.allFrames) {
+          && old.world === next.world && old.runAt === next.runAt && Boolean(old.allFrames) === next.allFrames
+          && Boolean(old.matchOriginAsFallback) === Boolean(next.matchOriginAsFallback)) {
         wanted.delete(old.id);
       } else {
         obsolete.push(old.id);
@@ -56,7 +57,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'pr
     let phase = '页面指纹';
     try {
       await syncScripts(plan.scripts);
-      phase = 'UA 和语言请求头';
+      phase = 'UA、语言及隐私请求规则';
       const current = await dnr.getDynamicRules();
       if (current.length || plan.headers.length) {
         await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
@@ -64,7 +65,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'pr
     } catch {
       // Registration and DNR are distinct APIs. Do not leave only one half of a
       // profile active when a browser rejects a rule or a quota is exhausted.
-      error = phase + '加载失败，已停用指纹与请求头规则。请检查权限和规则数量。';
+      error = phase + '加载失败，已停用指纹与网络规则。请检查权限和规则数量。';
       const cleanup = await Promise.allSettled([syncScripts([]), (async () => {
         const old = await dnr.getDynamicRules();
         if (old.length) await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});

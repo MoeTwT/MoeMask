@@ -21,6 +21,14 @@
     'de-DE': '德语',
     'es-ES': '西班牙语',
   });
+  const protections = Object.freeze({
+    hints: Object.freeze({'': '保持原生', block: '限制设备提示'}),
+    workers: Object.freeze({'': '保持原生', block: '阻止新建'}),
+    frames: Object.freeze({'': '仅顶层页面', match: '保护匹配的框架', same: '只允许同源', block: '阻止框架加载'}),
+    canvas: Object.freeze({'': '保持原生', block: '阻止读取与导出'}),
+    webgl: Object.freeze({'': '保持原生', block: '禁用 WebGL'}),
+    audio: Object.freeze({'': '保持原生', block: '禁用 Web Audio'}),
+  });
   const fingerprints = Object.freeze({
     ua: Object.freeze({'': '浏览器原生', chrome: 'Chrome 158', firefox: 'Firefox 161'}),
     os: Object.freeze({'': '系统原生', windows: 'Windows 10/11', macos: 'macOS', linux: 'Linux'}),
@@ -44,6 +52,7 @@
     }),
     memory: Object.freeze({'': '原生内存', 1: '1 GB', 2: '2 GB', 4: '4 GB', 8: '8 GB'}),
     touch: Object.freeze({'': '原生触控点数', 0: '无触控', 5: '5 点触控', 10: '10 点触控'}),
+    ...protections,
   });
   const choices = {font: fonts, language: languages, ...fingerprints};
   const preferenceKeys = Object.keys(choices);
@@ -217,6 +226,6 @@
   }
 
   globalThis.MoeRules = Object.freeze({
-    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, identity,
+    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, protections, identity,
   });
 })();

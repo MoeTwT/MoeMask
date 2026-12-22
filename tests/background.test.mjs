@@ -81,7 +81,7 @@ function setup(firefox = false) {
   };
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'profiles.js');
+  if (firefox) load('psl.js', 'rules.js', 'hints.js', 'isolation.js', 'profiles.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();
@@ -231,5 +231,19 @@ test('a failure in either browser API clears the paired UA and content rules', a
     assert.match(state.error, /加载失败/);
     assert.equal(api.installed.length, 0);
     assert.equal(api.registered.size, 0);
+  }
+});
+
+test('changing only the frame scope replaces persistent scripts in both directions', async () => {
+  const {api, send} = setup();
+  api.config.groups.reading.canvas = 'block';
+  for (const frames of ['', 'match', 'same', '']) {
+    api.config.groups.reading.frames = frames;
+    const result = await send('refresh', {tabId: 1});
+    assert.equal(result.fingerprintReady, true);
+    assert.equal(api.registered.size, 1);
+    const [entry] = api.registered.values();
+    assert.equal(entry.allFrames, !!frames);
+    assert.equal(!!entry.matchOriginAsFallback, !!frames);
   }
 });

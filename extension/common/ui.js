@@ -57,9 +57,20 @@ globalThis.MoeUI = (() => {
     cpu: '逻辑处理器', memory: '设备内存', touch: '触控点数',
   };
   const fingerprintKeys = Object.keys(fingerprintLabels);
+  const guardLabels = {
+    hints: 'Client Hints', workers: '后台线程', frames: '嵌入页面',
+    canvas: 'Canvas', webgl: 'WebGL', audio: 'Web Audio',
+  };
+  const guardKeys = Object.keys(guardLabels);
 
   function hasOverrides(rule) {
-    return ['font', 'language', ...fingerprintKeys].some(key => Object.hasOwn(rule, key));
+    return ['font', 'language', ...fingerprintKeys, ...guardKeys].some(key => Object.hasOwn(rule, key));
+  }
+
+  function guardSummary(profile) {
+    const count = guardKeys.filter(key => profile[key]).length;
+    if (guardKeys.every(key => profile[key] === 'block')) return '严格保护';
+    return count ? '已选 ' + count + ' 项' : '原生';
   }
 
   // Infer the paired browser or OS for display only. Keep the saved selection intact.
@@ -128,5 +139,5 @@ globalThis.MoeUI = (() => {
   }
 
   return {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync,
-    fingerprintLabels, fingerprintKeys, hasOverrides, describe};
+    fingerprintLabels, fingerprintKeys, guardLabels, guardKeys, guardSummary, hasOverrides, describe};
 })();

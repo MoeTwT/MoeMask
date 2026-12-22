@@ -4,12 +4,12 @@
     "personal": { "name": "日常", "font": "system-ui", "language": "" },
     "reading": { "name": "阅读", "font": "serif", "language": "zh-CN",
       "ua": "firefox", "os": "windows", "screen": "1920x1080", "timezone": "Asia/Taipei",
-      "cpu": "8", "memory": "4", "touch": "0" }
+      "cpu": "8", "memory": "4", "touch": "0", "hints": "block", "frames": "match" }
   },
   "rules": [
     { "host": "example.org", "match": "exact", "group": "personal" },
     { "host": "example.org", "match": "subdomains", "group": "reading" },
-    { "host": "books.example.org", "match": "exact", "group": "reading", "language": "en-US", "cpu": "4", "timezone": "" },
+    { "host": "books.example.org", "match": "exact", "group": "reading", "language": "en-US", "cpu": "4", "timezone": "", "canvas": "block" },
     { "host": "login.example.org", "match": "exact", "group": "native" }
   ]
 }
