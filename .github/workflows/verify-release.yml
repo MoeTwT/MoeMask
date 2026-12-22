@@ -1,0 +1,130 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check source syntax and run tests
+        run: |
+          git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 -r -n 1 node --check
+          git ls-files -z -- '*.json' | xargs -0 -r -n 1 python3 -m json.tool > /dev/null
+          node --test
+          python3 -m unittest discover -s tests -v
+      - name: Check bundles and enforce release version
+        env:
+          RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            git merge-base --is-ancestor HEAD origin/main
+            python3 scripts/package.py "$GITHUB_REF_NAME"
+          else
+            python3 scripts/package.py
+          fi
+      - name: Upload verified bundles
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-bundles
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: release-bundles
+          path: bundles
+      - name: Verify bundles
+        working-directory: bundles
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Sign Chrome bundle using the runner's Chrome installation
+        working-directory: bundles
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib, subprocess, tempfile, zipfile
+          os.umask(0o077)
+          key = os.environ.pop('CRX_PRIVATE_KEY', '').strip().encode()
+          if not key:
+              raise SystemExit('Missing CRX_PRIVATE_KEY')
+          if not key.startswith(b'-----BEGIN '):
+              key = base64.b64decode(b''.join(key.split()), validate=True)
+          version = os.environ['GITHUB_REF_NAME'].removeprefix('v')
+          stem = f'MoeMask-chrome-{version}'
+          with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
+              root = pathlib.Path(tmp)
+              pem = root / 'signing.pem'
+              subprocess.run(['openssl', 'pkey', '-passin', 'pass:', '-out', str(pem)],
+                             input=key + b'\n', check=True, stderr=subprocess.DEVNULL)
+              with zipfile.ZipFile(stem + '.zip') as z:
+                  z.extractall(root / 'extension')
+              subprocess.run(['google-chrome', '--no-first-run', '--disable-background-networking',
+                              f'--user-data-dir={root}/profile', f'--pack-extension={root}/extension',
+                              f'--pack-extension-key={pem}'], check=True, timeout=60)
+              crx = (root / 'extension.crx').read_bytes()
+              if crx[:8] != b'Cr24\x03\x00\x00\x00':
+                  raise SystemExit('Expected a CRX3 package')
+              pathlib.Path(stem + '.crx').write_bytes(crx)
+          PY
+      - name: Add signed package checksum
+        working-directory: bundles
+        run: sha256sum MoeMask-chrome-*.crx >> SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: signed-bundles
+          path: bundles/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: sign
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: signed-bundles
+          path: bundles
+      - name: Verify checksums and publish release bundles
+        working-directory: bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check --strict SHA256SUMS
+          [[ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "MoeMask $GITHUB_REF_NAME" \
+            --notes "Signed Chrome CRX and unsigned developer ZIPs for Chrome and Firefox. No store submission." \
+            "MoeMask-chrome-$version.crx" "MoeMask-chrome-$version.zip" "MoeMask-firefox-$version.zip" SHA256SUMS

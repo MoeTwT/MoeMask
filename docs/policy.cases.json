@@ -1,0 +1,16 @@
+[
+  {"url":"https://HOME.example.:8443/a?q=1","group":"personal","template":"everyday","rule":"L1","allowIn":"personal"},
+  {"url":"https://x.home.example/","group":"personal","template":"everyday","rule":"L2","allowIn":null},
+  {"url":"https://research.home.example/","group":"personal","template":"everyday","rule":"L2","allowIn":null},
+  {"url":"https://lab.research.home.example/","group":"reading","template":"reading","rule":"L3","allowIn":null},
+  {"url":"https://books.research.home.example/","group":"reading","template":"reader-custom","rule":"L4","allowIn":"reading"},
+  {"url":"https://ads.home.example/","group":"personal","template":"everyday","rule":"L2","allowIn":null},
+  {"url":"https://news.example/","group":"reading","template":"reading","rule":"L5","allowIn":"reading"},
+  {"url":"https://img.news.example/","group":"reading","template":"reading","rule":"B2","allowIn":null},
+  {"url":"https://例子.example/","group":"personal","template":"everyday","rule":"L6","allowIn":null},
+  {"url":"https://nothome.example/","group":"unknown","template":"native","rule":null,"allowIn":null},
+  {"url":"https://home.example.attacker.example/","group":"unknown","template":"native","rule":null,"allowIn":null},
+  {"url":"https://home.example@attacker.example/?next=news.example","group":"unknown","template":"native","rule":null,"allowIn":null},
+  {"url":"http://127.0.0.1/","group":"unknown","template":"native","rule":null,"allowIn":null},
+  {"url":"http://[::1]/","group":"unknown","template":"native","rule":null,"allowIn":null}
+]

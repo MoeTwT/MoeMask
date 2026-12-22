@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+from scripts.package import BROWSERS, build
+
+
+class PackagingTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / 'extension'
+        self.out = self.root / 'dist'
+        common = self.source / 'common'
+        common.mkdir(parents=True)
+        (common / 'background.js').write_text('console.log("test");')
+        for browser in BROWSERS:
+            (self.source / browser).mkdir()
+            self.manifest(browser, '1.2.3')
+
+    def manifest(self, browser, version):
+        bg = {'service_worker': 'background.js'} if browser == 'chrome' else {'scripts': ['background.js']}
+        data = {'manifest_version': 3, 'version': version, 'name': 'Fixture', 'background': bg}
+        (self.source / browser / 'manifest.json').write_text(json.dumps(data))
+
+    def test_release_is_reproducible(self):
+        other = self.root / 'other'
+        build(self.source, self.out, 'v1.2.3')
+        build(self.source, other, 'v1.2.3')
+        self.assertEqual((self.out / 'SHA256SUMS').read_bytes(), (other / 'SHA256SUMS').read_bytes())
+        for browser in BROWSERS:
+            with ZipFile(self.out / f'MoeMask-{browser}-1.2.3.zip') as z:
+                self.assertEqual(z.namelist(), ['background.js', 'manifest.json'])
+                self.assertIsNone(z.testzip())
+
+    def test_missing_browser(self):
+        (self.source / 'firefox' / 'manifest.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'missing manifest'):
+            build(self.source, self.out, 'v1.2.3')
+
+    def test_versions_must_agree(self):
+        self.manifest('firefox', '1.2.4')
+        with self.assertRaisesRegex(ValueError, 'versions differ'):
+            build(self.source, self.out)
+
+    def test_tag_must_match(self):
+        with self.assertRaisesRegex(ValueError, 'Tag'):
+            build(self.source, self.out, 'v1.2.4')
+
+    def test_no_hidden_files(self):
+        (self.source / 'common' / '.env').touch()
+        with self.assertRaisesRegex(ValueError, 'hidden'):
+            build(self.source, self.out)
+
+    def test_no_symlinks(self):
+        (self.source / 'common' / 'link.txt').symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, 'link'):
+            build(self.source, self.out)
