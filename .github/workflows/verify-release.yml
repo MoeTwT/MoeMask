@@ -1,0 +1,77 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check source syntax and run tests
+        run: |
+          git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 -r -n 1 node --check
+          git ls-files -z -- '*.json' | xargs -0 -r -n 1 python3 -m json.tool > /dev/null
+          node --test
+          python3 -m unittest discover -s tests -v
+      - name: Check bundles and enforce release version
+        env:
+          RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            git merge-base --is-ancestor HEAD origin/main
+            python3 scripts/package.py "$GITHUB_REF_NAME"
+          else
+            python3 scripts/package.py
+          fi
+      - name: Upload verified bundles
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-bundles
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: release-bundles
+          path: bundles
+      - name: Verify checksums and publish unsigned bundles
+        working-directory: bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check --strict SHA256SUMS
+          [[ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "MoeMask $GITHUB_REF_NAME" \
+            --notes "Unsigned developer ZIPs for testing. These are not browser store releases." \
+            "MoeMask-chrome-$version.zip" "MoeMask-firefox-$version.zip" SHA256SUMS

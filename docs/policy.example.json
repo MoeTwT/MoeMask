@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "revision": 7,
+  "mode": "daily",
+  "groups": {
+    "personal": { "template": "everyday" },
+    "reading": { "template": "reading" },
+    "unknown": { "template": "native", "promptToClassify": true }
+  },
+  "templates": {
+    "native": { "base": "browser" },
+    "everyday": {
+      "base": "browser",
+      "displayFont": "sans-serif",
+      "preferredLanguages": ["zh-CN", "zh"]
+    },
+    "reading": {
+      "base": "browser",
+      "displayFont": "system-ui",
+      "preferredLanguages": ["en-US", "en"]
+    },
+    "reader-custom": {
+      "base": "browser",
+      "displayFont": "serif",
+      "preferredLanguages": ["zh-TW", "zh"]
+    }
+  },
+  "localRules": [
+    { "id": "L1", "match": "exact", "host": "home.example", "group": "personal" },
+    { "id": "L2", "match": "subdomains", "host": "home.example", "group": "personal" },
+    { "id": "L3", "match": "subdomains", "host": "research.home.example", "group": "reading" },
+    { "id": "L4", "match": "exact", "host": "books.research.home.example", "group": "reading", "template": "reader-custom" },
+    { "id": "L5", "match": "exact", "host": "news.example", "group": "reading" },
+    { "id": "L6", "match": "exact", "host": "xn--fsqu00a.example", "group": "personal" }
+  ],
+  "bundledRules": [
+    { "id": "B1", "match": "exact", "host": "ads.home.example", "group": "reading" },
+    { "id": "B2", "match": "subdomains", "host": "news.example", "group": "reading" }
+  ],
+  "isolatedMode": {
+    "personal": { "allowedTopLevelHosts": ["home.example"] },
+    "reading": { "allowedTopLevelHosts": ["news.example", "books.research.home.example"] }
+  },
+  "webRTC": { "scope": "browser-profile", "action": "leave-unchanged" }
+}
