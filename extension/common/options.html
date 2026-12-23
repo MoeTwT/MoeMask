@@ -103,6 +103,11 @@
         <button id="addList">添加规则集</button>
       </div>
       <p>将一批关联域名归入同一分组，包括图片、字体、视频和接口所在的独立域名。手动规则优先。规则集不会改变网络线路。</p>
+      <details>
+        <summary>Chrome 如何应用大型规则集？</summary>
+        <p>获得所有网站访问权限后，常用大列表可通过本地索引加速。同一顶级域下的其他页面也会进行域名检查，只有命中才应用对应分组。</p>
+        <p>启用含至少 1,000 条规则的列表时，浏览器启动后，受保护的顶层 GET 页面可能先在扩展内等待核验。目标网址暂存在本地等待页的地址片段中，恢复访问时不发送来源网址。表单 POST 不会被重放。</p>
+      </details>
       <div class="card" id="listPanel" hidden>
         <div class="columns">
           <label>来源<select id="listSource"><option value="file">本地文件</option><option value="meta">在线分类</option></select></label>

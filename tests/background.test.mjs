@@ -28,7 +28,7 @@ function setting(initial) {
   };
 }
 
-function setup(firefox = false) {
+function setup(firefox = false, fast = false) {
   const network = {webRTCIPHandlingPolicy: setting('default')};
   if (firefox) network.peerConnectionEnabled = setting(true);
   const tab = {id: 1, url: 'https://a.example.org/page'};
@@ -89,7 +89,21 @@ function setup(firefox = false) {
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa, crypto, TextEncoder});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
   if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
-  else context.importScripts = load;
+  else context.importScripts = (...names) => load(...names.map(name => name === 'accelerate.js' ? '../chrome/' + name : name));
+  if (fast) {
+    api.runtime.getURL = path => 'chrome-extension://test/' + path;
+    api.runtime.getManifest = () => ({version: '0.6.1'});
+    api.session = [];
+    api.reads = 0;
+    api.declarativeNetRequest.getSessionRules = async () => api.session;
+    api.declarativeNetRequest.updateSessionRules = async ({removeRuleIds, addRules}) => {
+      api.session = api.session.filter(r => !removeRuleIds.includes(r.id)).concat(addRules);
+    };
+    context.fetch = async () => {
+      ++api.reads;
+      return {ok: true, text: async () => '[]'};
+    };
+  }
   load('background.js');
   api.config = context.MoeRules.defaults();
   api.config.groups.reading.language = 'en-US';
@@ -541,4 +555,40 @@ test('warm status and display edits avoid re-reading script plans and messaging 
   await send('refresh');
   assert.ok(calls.scripts && calls.tabs);
   assert.ok(JSON.stringify(api.installed).includes('ja-JP'));
+});
+
+
+test('large-list startup reuses only verified browser state and repairs missing registrations', async () => {
+  const {api, send, restart} = setup(false, true);
+  const text = Array.from({length: 1000}, (_, i) => '+.host' + i + '.test').join('\n');
+  api.domainLists = [{name: 'large.list', group: 'reading', text}];
+  assert.equal((await send('refresh')).protection, 'normal');
+  assert.equal(api.reads, 1);
+  assert.ok(api.verifiedProfiles.receipt.digest);
+  assert.ok(api.session.length);
+  api.session = [];
+  restart();
+  assert.equal((await send('status')).protection, 'normal');
+  assert.equal(api.reads, 1);
+  assert.ok(api.session.length);
+  api.registered.clear();
+  restart();
+  assert.equal((await send('status')).protection, 'normal');
+  assert.equal(api.reads, 2);
+  assert.ok(api.registered.size);
+  api.installed = api.installed.filter(r => r.action.type !== 'redirect');
+  restart();
+  assert.equal((await send('status')).protection, 'normal');
+  assert.equal(api.reads, 3);
+  assert.ok(api.installed.some(r => r.action.type === 'redirect'));
+  api.domainLists[0].text = text.replace('host1.test', 'replacement.test');
+  restart();
+  assert.equal((await send('status')).protection, 'normal');
+  assert.equal(api.reads, 4);
+  api.hosts = false;
+  restart();
+  assert.equal((await send('status')).protection, 'partial');
+  assert.equal(api.session.length, 0);
+  assert.equal(api.registered.size, 0);
+  assert.equal(api.installed.length, 0);
 });

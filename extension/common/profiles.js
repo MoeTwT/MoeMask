@@ -135,7 +135,7 @@ globalThis.MoeProfiles = (() => {
 
   // A registered wildcard includes its apex. Exclude it for children-only
   // rules, and hand it back to the nearest parent when appropriate.
-  function plan(config, granted, browserUA, seeds = new Map(), lists = null, fallback = null) {
+  function plan(config, granted, browserUA, seeds = new Map(), lists = null, fallback = null, startupURL = null) {
     // The caller passes a default only after checking both HTTP(S) grants.
     // Manual and list indices never move. The optional last slot belongs to it.
     const owners = config.rules.concat((lists?.items ?? []).map(listRule)).map((rule, index) =>
@@ -201,7 +201,25 @@ globalThis.MoeProfiles = (() => {
     function exclude(node, match) {
       if (node.owner.js.length) (node.exclude ??= []).push(...match);
     }
+    // A persisted redirect holds protected GET documents on an internal page
+    // while Chrome is restoring MAIN scripts. Session allow rules disappear
+    // on exit. Give each boundary space below its own modifyHeaders rule.
     function emit(owner, priority, constraint, inherited) {
+      const base = startupURL ? priority * 3 + 1 : priority;
+      if (startupURL && owner.js.length) {
+        const {urlFilter, ...filter} = constraint;
+        const condition = {...filter, regexFilter: filter.regexFilter ?? '^https?://',
+          requestMethods: ['get'], resourceTypes: ['main_frame']};
+        const redirect = {regexSubstitution: startupURL + '#\\0'};
+        // All outermost gates share one low priority. One session rule is
+        // sufficient for those, even with hundreds of thousands of domains.
+        headers.push({id: headers.length + 1, priority: inherited ? base + 1 : 2,
+          condition, action: {type: 'redirect', redirect}});
+      } else if (startupURL && (inherited & 8) && !(inherited & 1)) {
+        // A JS-only parent can still have an explicit native exception.
+        headers.push({id:headers.length + 1, priority: base, action: {type: 'allow'},
+          condition: {...constraint, requestMethods: ['get'], resourceTypes: ['main_frame']}});
+      }
       // Match both document types in one regex when both inherit the
       // same override. Keep distinct scopes for top-only and nested rules.
       const documents = owner.frames && ((inherited & 3) === 0 || (inherited & 3) === 3);
@@ -213,12 +231,13 @@ globalThis.MoeProfiles = (() => {
         const condition = scope === 'resources'
           ? {...constraint, excludedResourceTypes: ['main_frame', 'sub_frame']}
           : {...constraint, resourceTypes: documents ? ['main_frame', 'sub_frame'] : [scope]};
-        if (override) headers.push({id: headers.length + 1, priority, condition, action: {type: 'allow'}});
-        if (action) headers.push({id: headers.length + 1, priority: priority + 1, condition, action});
+        if (override) headers.push({id: headers.length + 1, priority: base, condition, action: {type: 'allow'}});
+        if (action) headers.push({id: headers.length + 1, priority: base + (startupURL ? 3 : 1), condition, action});
       }
     }
     for (const owner of owners) {
-      owner.mask = scopes.reduce((m, scope, i) => changes(owner, scope) ? m | (1 << i) : m, 0);
+      owner.mask = scopes.reduce((m, scope, i) => changes(owner, scope) ? m | (1 << i) : m,
+        startupURL && owner.js.length ? 8 : 0);
     }
     for (const node of nodes) {
       const {rule, owner, bulk} = node;
@@ -247,7 +266,7 @@ globalThis.MoeProfiles = (() => {
         // Siblings can share a registration. Never batch an ancestor together
         // with a descendant: an exclusion would then cover both.
         const parts = [owner.index, match, ancestors.length, inherited];
-        if (!tree && (root || lists.exact.size > 1000)) {
+        if (!tree && (root || startupURL || lists.exact.size > 1000)) {
           const labels = host.split('.').length;
           if (labels <= 8) parts.push(labels);
         }

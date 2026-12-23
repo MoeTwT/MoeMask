@@ -1,6 +1,7 @@
 'use strict';
 
 if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
+if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) importScripts('accelerate.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -21,9 +22,12 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
 
   // Persistent registrations must survive a sleeping worker. Keep matching
   // entries in place while reconciling changes to other sites.
+  async function registered() {
+    return (await api.scripting.getRegisteredContentScripts()).filter(script => script.id.startsWith('moe-'));
+  }
+
   async function syncScripts(scripts, verify = false) {
-    const current = (await api.scripting.getRegisteredContentScripts())
-      .filter(script => script.id.startsWith('moe-'));
+    const current = await registered();
     const wanted = new Map(scripts.map(script => [script.id, script]));
     const obsolete = [];
     const same = (a = [], b = []) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -44,9 +48,10 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       }
     }
     if (verify && (obsolete.length || wanted.size)) throw Error('页面脚本校验失败');
+    if (obsolete.length || wanted.size) await setReady();
     if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
     if (wanted.size) await api.scripting.registerContentScripts([...wanted.values()]);
-    return Boolean(obsolete.length || wanted.size);
+    return obsolete.length || wanted.size ? syncScripts(scripts, true) : current;
   }
 
   // Keep profile rules separate from tracker blocking, including during rollback.
@@ -64,25 +69,41 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       const ops = list => list?.map(h => [h.header.toLowerCase(), h.operation, h.value]);
       return JSON.stringify([rule.priority ?? 1, rule.action.type, c.regexFilter, c.urlFilter,
         sorted(c.resourceTypes), sorted(c.excludedResourceTypes), sorted(c.requestDomains),
+        sorted(c.requestMethods), rule.action.redirect?.regexSubstitution,
         ops(rule.action.requestHeaders), ops(rule.action.responseHeaders)]);
     }
     return wanted.every(rule => actual.has(rule.id) && signature(actual.get(rule.id)) === signature(rule));
   }
 
+  // Session rules are reserved for Chrome's startup hold. A sleeping
+  // service worker must leave them alone until the rules actually change.
+  async function setReady(ready = []) {
+    if (!globalThis.MoeAccelerate) return;
+    const old = await dnr.getSessionRules();
+    if (sameHeaders(old, ready)) return;
+    await dnr.updateSessionRules({removeRuleIds: old.map(r => r.id), addRules: ready});
+    if (!sameHeaders(await dnr.getSessionRules(), ready)) throw Error('启动规则校验失败');
+  }
+
   async function install(plan, progress) {
     progress.phase = 'UA、语言及隐私请求规则';
-    const current = await headers();
+    let current = await headers();
     if (!sameHeaders(current, plan.headers)) {
       if (plan.headers.length > dnr.MAX_NUMBER_OF_DYNAMIC_RULES ||
           plan.headers.filter(r => r.condition.regexFilter).length > dnr.MAX_NUMBER_OF_REGEX_RULES) {
         throw Error('网络规则超限');
       }
+      await setReady();
       // Updating DNR is atomic. If rejected, the old scripts are still untouched.
       await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
-      if (!sameHeaders(await headers(), plan.headers)) throw Error('网络规则校验失败');
+      current = await headers();
+      if (!sameHeaders(current, plan.headers)) throw Error('网络规则校验失败');
     }
     progress.phase = '页面指纹';
-    if (await syncScripts(plan.scripts)) await syncScripts(plan.scripts, true);
+    const scripts = await syncScripts(plan.scripts);
+    progress.phase = '启动保护';
+    if (globalThis.MoeAccelerate) await setReady(MoeReadyRules(plan.headers));
+    return [current, scripts];
   }
 
   // Retain small references to authorized lists, not a second copy of their contents.
@@ -125,7 +146,41 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       item.text === previous[i].text && item.compiled === previous[i].compiled);
   }
 
-  async function activate(next, progress) {
+  // Chrome persists the union of positive match patterns. Keep its size small
+  // for common large packs without waiting for any navigation events.
+  async function compact(scripts) {
+    if (!globalThis.MoeAccelerate || !scripts.some(s => s.id.startsWith('moe-list-') && s.matches.length >= 1000)) {
+      return scripts;
+    }
+    if (!await api.permissions.contains({origins: MoeLists.all})) return scripts;
+    const read = async file => {
+      const response = await fetch(api.runtime.getURL('fast/' + file));
+      if (!response.ok) throw Error('域名索引读取失败');
+      return response.text();
+    };
+    const ids = JSON.parse(await read('ids.json'));
+    const tables = await Promise.all(ids.map(async id => ({
+      id, hosts: (await read(id + '.txt')).trim().split(' '),
+    })));
+    return MoeAccelerate(scripts, tables);
+  }
+
+  // Reuse only a previously verified plan, including the exact browser
+  // readback. A missing script, changed preference, new build or revoked
+  // permission falls back to the full compiler. Never store the host index.
+  async function digest(values) {
+    const bytes = new TextEncoder().encode(JSON.stringify(values));
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    return btoa(String.fromCharCode(...new Uint8Array(hash)));
+  }
+
+  async function proof(input, active, installed, scripts) {
+    installed.sort((a, b) => a.id - b.id);
+    scripts.sort((a, b) => a.id.localeCompare(b.id));
+    return digest([input, active, installed, scripts]);
+  }
+
+  async function activate(next, progress, refs, saved) {
     const {config, granted, items} = next;
     if (items.length) {
       const previous = context?.lists;
@@ -134,9 +189,26 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       next.lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
     }
     const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items, next.fallback);
-    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, next.lists, next.fallback);
-    await install(plan, progress);
+    const large = globalThis.MoeAccelerate && items.some(item => (item.lines?.length ?? item.text.split('\n', 1000).length) >= 1000);
+    const startupURL = large ? api.runtime.getURL('startup.html') : null;
+    const ua = globalThis.navigator?.userAgent ?? '';
+    const input = large && await digest([api.runtime.getManifest().version, ua, next.snapshot, refs,
+      [...seeds].sort(([a], [b]) => a.localeCompare(b))]);
+    if (input && saved?.input === input && Array.isArray(saved.active)) {
+      const [installed, scripts] = await Promise.all([headers(), registered()]);
+      if (await proof(input, saved.active, installed, scripts) === saved.digest) {
+        progress.phase = '启动保护';
+        await setReady(MoeReadyRules(installed));
+        next.active = saved.active;
+        next.receipt = saved;
+        return;
+      }
+    }
+    const plan = MoeProfiles.plan(config, granted, ua, seeds, next.lists, next.fallback, startupURL);
+    plan.scripts = await compact(plan.scripts);
+    const [installed, scripts] = await install(plan, progress);
     next.active = plan.active;
+    if (input) next.receipt = {input, active: plan.active, digest: await proof(input, plan.active, installed, scripts)};
   }
 
   async function restore(verified) {
@@ -165,15 +237,17 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
       throw Error('无可恢复规则');
     }
-    await activate(previous, {});
+    const restoredRefs = await references(previous.items);
+    await activate(previous, {}, restoredRefs);
     // Trim deleted scopes from the recovery record too, without overwriting
     // the requested settings or re-granting access to any host.
-    await checkpoint(previous, await references(previous.items), verified);
+    await checkpoint(previous, restoredRefs, verified);
     return previous;
   }
 
-  async function checkpoint({config, granted, fallbackMode}, refs, verified) {
+  async function checkpoint({config, granted, fallbackMode, receipt}, refs, verified) {
     const value = {config, granted, refs, fallback: fallbackMode};
+    if (receipt) value.receipt = receipt;
     if (JSON.stringify(verified) !== JSON.stringify(value)) {
       await api.storage.local.set({verifiedProfiles: value});
     }
@@ -194,7 +268,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         return;
       }
       const refs = await references(next.items);
-      await activate(next, progress);
+      await activate(next, progress, refs, verified?.receipt);
       progress.phase = '恢复记录';
       await checkpoint(next, refs, verified);
       context = next;
@@ -206,7 +280,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         context = {...previous, protection: 'partial', recovered: true,
           error: error + '已恢复仍获授权的旧偏好。请检查权限、规则数量并重新保存。'};
       } catch {
-        const cleanup = await Promise.allSettled([syncScripts([]), (async () => {
+        const cleanup = await Promise.allSettled([syncScripts([]), setReady(), (async () => {
           const old = await headers();
           if (old.length) await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});
         })()]);

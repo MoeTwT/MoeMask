@@ -217,7 +217,7 @@
   async function commit(packed, deleting = false) {
     const previous = await saved();
     if (!unchanged(previous, items)) throw Error('规则集已在其他页面更改，请刷新后重试。');
-    status('正在应用规则集，大型列表在 Chrome 中可能需要一分钟，请勿关闭设置页…');
+    status('正在应用规则集，请勿关闭设置页。自定义大型列表可能需要较长时间…');
     review.hidden = false;
     await api.storage.local.set({domainLists: packed});
     const state = await api.runtime.sendMessage({type: 'refresh'}).catch(() => null);

@@ -93,6 +93,14 @@ def build(root, out, tag=None, *, browser=None):
                 if name in files:
                     raise ValueError(f'Duplicate preset: {name}')
                 files[name] = source.encode('utf-8')
+        if 'chrome' in bundles and (root / 'chrome' / 'fast').is_dir():
+            fast = Path(__file__).with_name('compile-fast.cjs')
+            generated = json.loads(subprocess.check_output(
+                ['node', str(fast), str(root)], input=json.dumps(entries).encode()))
+            for name, source in generated.items():
+                if name in bundles['chrome']:
+                    raise ValueError(f'Duplicate accelerator: {name}')
+                bundles['chrome'][name] = source.encode('utf-8')
     versions = {validate(files, browser) for browser, files in bundles.items()}
     if len(versions) != 1:
         raise ValueError('Manifest versions differ')

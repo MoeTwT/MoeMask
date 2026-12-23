@@ -1,0 +1,15 @@
+Optional domain matching dictionaries • 2026-12-23
+
+The data in a-*.txt (cn) and b-*.txt (geolocation-!cn) are derived from
+https://github.com/MetaCubeX/meta-rules-dat/tree/661ebff55677c4bb771bd7fa71ebd225c1e7e711/geo/geosite
+and licensed separately under the GNU GPL v3 (see LICENSE.txt here).
+The corresponding original .list and .mrs files and conversion instructions
+are also in the source directory of the MoeMask domain pack.
+
+The modified tables keep disjoint domain suffix entries, separate .com
+from other suffixes and sort the unique ASCII hostnames. The
+adjacent .js files contain the same data in a searchable string. The text
+files are the preferred source form. To regenerate from the pinned domain
+pack run node scripts/prepare-dictionaries.mjs <extracted-folder> and then
+python3 scripts/package.py from the root of https://github.com/MoeTwT/MoeMask.
+The data does not enable any site settings by itself.
