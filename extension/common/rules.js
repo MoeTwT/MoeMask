@@ -199,31 +199,57 @@
     return {version: 1, groups, rules};
   }
 
-  // Only use validated configs. Unrepresentable browser hosts keep native settings.
-  function resolve(config, input, fallback = null) {
-    const native = {group: 'native', rule: null, ...nativeValues};
-    let host;
-    try {
-      host = normalizeHost(input);
-    } catch {
-      return native;
-    }
-    let rule = null;
-    for (const candidate of config.rules) {
-      if (candidate.match === 'exact') {
-        if (candidate.host !== host) continue;
-        rule = candidate;
-        break;
-      }
-      if ((host.endsWith('.' + candidate.host) || (candidate.match === 'domain' && host === candidate.host))
-        && (!rule || candidate.host.length > rule.host.length)) rule = candidate;
-    }
-    rule ??= fallback;
-    if (!rule || rule.group === 'native') return {...native, rule};
+  // Synthetic defaults never enter the imported rule array or host patterns.
+  // Fixed templates must mask every inherited value, including future fields.
+  function fallback(mode) {
+    const base = {match: 'default', host: ''};
+    if (mode === 'personal' || mode === 'reading') return {...base, group: mode};
+    if (mode !== 'site' && mode !== 'strict') return null;
+    const fixed = {...base, group: 'personal', ...nativeValues,
+      canvas: 'site', webgl: 'site', audio: 'site'};
+    return mode === 'site' ? fixed :
+      {...fixed, hints: 'block', workers: 'block', frames: 'block', resources: 'same'};
+  }
+
+  function fallbackLabel(mode, groups) {
+    if (mode === 'site') return '按网站固定媒体指纹';
+    if (mode === 'strict') return '严格保护';
+    if (mode === 'personal' || mode === 'reading') return '跟随分组 · ' + groups[mode].name;
+    return '保持原生';
+  }
+
+  function selection(config, rule) {
+    if (!rule || rule.group === 'native') return {group: 'native', rule, ...nativeValues};
     const {group} = rule;
     const result = {group, rule};
     for (const key of preferenceKeys) result[key] = rule[key] ?? config.groups[group][key] ?? '';
     return result;
+  }
+
+  // Build once per validated snapshot and preserve rule identity for grant checks.
+  function resolver(config) {
+    const exact = new Map(), tree = new Map();
+    for (const rule of config.rules) {
+      (rule.match === 'exact' ? exact : tree).set(rule.host, rule);
+    }
+    return (input, other = null) => {
+      let host;
+      try {
+        host = normalizeHost(input);
+      } catch {
+        return selection(config, null);
+      }
+      let rule = exact.get(host);
+      if (!rule && tree.get(host)?.match === 'domain') rule = tree.get(host);
+      for (let i = host.indexOf('.'); !rule && i !== -1; i = host.indexOf('.', i + 1)) {
+        rule = tree.get(host.slice(i + 1));
+      }
+      return selection(config, rule ?? other);
+    };
+  }
+
+  function resolve(config, input, other = null) {
+    return resolver(config)(input, other);
   }
 
   function patterns(rule) {
@@ -234,6 +260,6 @@
   }
 
   globalThis.MoeRules = Object.freeze({
-    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
+    defaults, normalizeHost, validate, resolve, resolver, fallback, fallbackLabel, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
   });
 })();

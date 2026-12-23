@@ -59,3 +59,18 @@ test('a declined cross-group click stops navigation without sending path, query 
   assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{type:'linkCheck', host:'b.test'}]);
   assert.doesNotMatch(prompts[0], /secret|value|hash/);
 });
+
+test('only a grouped default counts as a shared identity, below manual and list overrides', () => {
+  const config = MoeRules.defaults();
+  config.rules.push({host:'native.test', match:'exact', group:'native'});
+  const context = {config, granted:[true], resolve:MoeRules.resolver(config),
+    lists:{lookup: host => host === 'listed.test' ? 0 : undefined, items:[{group:'reading'}]}};
+  const check = (source, target) => decision(context, {enabled:true, unknown:true}, source, target);
+  for (const mode of ['site', 'strict', 'personal']) {
+    context.fallbackMode = mode;
+    context.fallback = MoeRules.fallback(mode);
+    assert.equal(check('listed.test', 'other.test'), mode === 'personal' ? 'cross' : 'unknown');
+    assert.equal(check('other.test', 'listed.test'), mode === 'personal' ? 'cross' : 'off');
+    assert.equal(check('listed.test', 'native.test'), 'unknown');
+  }
+});

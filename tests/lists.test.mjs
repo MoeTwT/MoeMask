@@ -174,3 +174,27 @@ test('overlap preview handles exact, subdomain, wildcard, nested suffix and look
     list('nested', '+.a.assets.test'), list('lookalike', 'notassets.test'), list('wide', '+.example.test')];
   assert.deepEqual(MoeLists.overlaps(a, others), [others[0], others[2], others[3], others[5]]);
 });
+
+test('default protection retains whole-site permissions and counts as a separate grant dependency', () => {
+  for (const mode of ['site', 'strict', 'reading', 'personal']) {
+    const deps = MoeLists.dependencies([], [], false, mode);
+    assert.deepEqual(MoeLists.unusedOrigins(deps, MoeLists.all), []);
+    assert.deepEqual(MoeLists.impact(deps, [], MoeLists.all).activated, ['默认保护']);
+    assert.deepEqual(MoeLists.impact(deps, [], ['http://*/*']).activated, []);
+    const combined = MoeLists.dependencies([], [], true, mode);
+    assert.deepEqual(MoeLists.impact(combined, [], MoeLists.all).activated, ['第三方跟踪拦截', '默认保护']);
+  }
+  assert.deepEqual(MoeLists.dependencies([], [], false, 'native'), []);
+});
+
+test('saved list cache shares only decoded contents and revalidates every metadata change', () => {
+  const [record] = MoeLists.serialize([list('sample', '+.example.org')]);
+  const [first] = MoeLists.validateSaved([record]);
+  const [edited] = MoeLists.validateSaved([{...record, group:'reading', name:'changed'}]);
+  assert.equal(first.lines, edited.lines);
+  assert.equal(edited.group, 'reading');
+  assert.equal(edited.name, 'changed');
+  assert.throws(() => MoeLists.validateSaved([{...record, group:'invalid'}]));
+  assert.throws(() => MoeLists.validateSaved([{...record, compiled:'broken'}]));
+  assert.deepEqual(MoeLists.validateSaved([]), []);
+});

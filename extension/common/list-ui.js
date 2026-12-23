@@ -3,7 +3,7 @@
 (() => {
   const {api, $, read, node} = MoeUI;
   const {source, parse, validate, permissions, all, maxBytes, displayName, onlinePrefix} = MoeLists;
-  let items = [], snapshot, preview, busy = false;
+  let items = [], preview, busy = false;
   let config, deps = [], grants = [];
   const broad = node('details');
   const impact = node('div', '', 'preview');
@@ -208,19 +208,21 @@
   }
 
   // Storage implementations can reorder object keys when reading back.
-  function listKey(rows) {
-    return JSON.stringify(rows.map(({name, group, text, compiled}) => [name, group, text, compiled]));
+  function unchanged(rows, expected) {
+    return Array.isArray(rows) && rows.length === expected.length && rows.every((row, i) =>
+      row && row.name === expected[i].name && row.group === expected[i].group &&
+      row.text === expected[i].text && row.compiled === expected[i].compiled);
   }
 
   async function commit(packed, deleting = false) {
     const previous = await saved();
-    if (listKey(previous) !== snapshot) throw Error('规则集已在其他页面更改，请刷新后重试。');
+    if (!unchanged(previous, items)) throw Error('规则集已在其他页面更改，请刷新后重试。');
     status('正在应用规则集，大型列表在 Chrome 中可能需要一分钟，请勿关闭设置页…');
     review.hidden = false;
     await api.storage.local.set({domainLists: packed});
     const state = await api.runtime.sendMessage({type: 'refresh'}).catch(() => null);
     if (!state || state.error) {
-      if (deleting || listKey(await saved()) !== listKey(packed)) {
+      if (deleting || !unchanged(await saved(), packed)) {
         reset();
         $('listPanel').hidden = true;
         await render();
@@ -255,10 +257,9 @@
     $('listGroup').replaceChildren(...Object.entries(groups).map(([id, item]) => new Option(item.name, id)));
     if (group) $('listGroup').value = group;
     const raw = await saved();
-    items = validate(raw, items);
-    snapshot = listKey(raw);
-    const {tracking} = await api.storage.local.get('tracking');
-    deps = MoeLists.dependencies(config.rules, items, tracking?.enabled);
+    items = MoeLists.validateSaved(raw);
+    const {tracking, fallback} = await api.storage.local.get(['tracking', 'fallback']);
+    deps = MoeLists.dependencies(config.rules, items, tracking?.enabled, fallback);
     ({origins: grants = []} = await api.permissions.getAll());
     showImpact();
     $('listCount').textContent = items.length;
@@ -312,7 +313,7 @@
   $('listGroup').onchange = showImpact;
   function update() { if (!busy) run(render); }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking)) update();
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback)) update();
   });
   api.permissions.onAdded.addListener(update);
   api.permissions.onRemoved.addListener(update);

@@ -214,3 +214,28 @@ test('iframe diagnostics compare existing same-origin fields without exposing fr
   assert.equal(report.values.frameCheck, '1 个同源框架 · 差异项 平台');
   assert.ok(MoeCheck.consistency(report.values, 'Blink', '').some(item => item.review && item.label.includes('嵌入页面')));
 });
+
+test('site inspection reports the active default mode and distinguishes paused, list and manual cases', async () => {
+  const config = MoeRules.defaults();
+  config.groups.personal.ua = 'chrome';
+  const status = {host: 'example.org', fallback: 'strict', fingerprintReady: true};
+  const api = {
+    storage: {local: {get: async () => ({config})}},
+    runtime: {sendMessage: async () => status},
+  };
+  const read = () => MoeCheck.settings(api, target, 'Firefox/160');
+  const strict = await read();
+  assert.match(strict.summary[0][1], /默认保护.*严格/);
+  assert.equal(strict.profile.workers, 'block');
+  assert.equal(strict.expected.ua, undefined);
+  status.fallback = 'reading';
+  assert.match((await read()).summary[0][1], /默认保护.*阅读/);
+  status.list = {host: status.host, group: 'personal'};
+  assert.match((await read()).summary[0][1], /规则集/);
+  delete status.list;
+  Object.assign(status, {fallback: null, fallbackPending: true, fingerprintReady: false});
+  assert.match((await read()).summary[1][1], /缺少全站权限/);
+  config.rules.push({host: status.host, match: 'exact', group: 'native'});
+  assert.equal((await read()).summary[0][1], '原生');
+  assert.doesNotMatch((await read()).summary[1][1], /缺少全站权限/);
+});

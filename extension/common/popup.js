@@ -4,7 +4,7 @@
   const {api, $, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
   const {node, fingerprintLabels, hasOverrides, describe} = MoeUI;
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
-  let host, tabId, config, choice;
+  let host, tabId, config, choice, defaultPending;
 
   const manifest = api.runtime.getManifest();
   const firefox = Boolean(manifest.browser_specific_settings?.gecko);
@@ -35,7 +35,7 @@
       count + ' 项 · ' + (ready ? '已注册，刷新后验证' : '未就绪');
     const rows = Object.entries(fingerprintLabels).map(([key, name]) => {
       const row = node('div');
-      const overridden = choice.rule && Object.hasOwn(choice.rule, key);
+      const overridden = choice.rule && choice.rule.match !== 'default' && Object.hasOwn(choice.rule, key);
       const text = node('dd', (overridden ? '单站 · ' : '') + values[key]);
       if (key === 'memory' && choice.memory && !('deviceMemory' in navigator)) {
         text.append('（接口不可用）');
@@ -63,7 +63,7 @@
     $('guardState').textContent = summary === '原生' ? summary : summary + ' · ' + status;
     const rows = guardKeys.map(key => {
       const row = node('div');
-      const overridden = choice.rule && Object.hasOwn(choice.rule, key);
+      const overridden = choice.rule && choice.rule.match !== 'default' && Object.hasOwn(choice.rule, key);
       const value = key === 'hints' && !choice.hints ?
         (MoeRules.linkedHints(choice, describe(choice).identity) ? '限制设备提示（联动）' : '原生') :
         MoeRules.protections[key][choice[key] ?? ''];
@@ -84,23 +84,29 @@
     }
     config = await read();
     const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
-    choice = MoeRules.resolve(config, host, source && {group: source.group, match: 'list', host});
+    const fallback = source ? {group: source.group, match: 'list', host} : MoeRules.fallback(state.fallback);
+    choice = MoeRules.resolve(config, host, fallback);
     const {rule, font, language} = choice;
     $('navigationState').hidden = !state.navigation;
     $('navigationState').textContent = state.navigation || '';
-    const permitted = rule?.match === 'list' || await hasPermission(rule);
+    const isDefault = rule?.match === 'default';
+    defaultPending = !rule && state.fallbackPending;
+    const permitted = !defaultPending && (isDefault || rule?.match === 'list' || await hasPermission(rule));
     const exact = rule?.match === 'exact';
     $('sitePanel').hidden = false;
     $('siteState').textContent = !permitted ? '待授权' : choice.group === 'native' ?
       '原生' : state.error ? '需检查' : '已授权';
-    $('ruleHint').textContent = !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
+    $('ruleHint').textContent = defaultPending ? '默认保护已暂停，请在设置中重新授权。' :
+      isDefault ? '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) +
+        '。选择下方选项可为本站添加精确规则。' :
+      !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
       rule.match === 'list' ? '规则集 · ' + source.name :
       (exact ? '精确匹配' : '域名匹配') + ' · ' + ruleName(rule);
     for (const button of document.querySelectorAll('[data-group]')) {
       const key = button.dataset.group;
       if (key !== 'native') button.textContent = config.groups[key].name;
       button.title = button.textContent;
-      button.setAttribute('aria-pressed', key === choice.group);
+      button.setAttribute('aria-pressed', !isDefault && !defaultPending && key === choice.group);
     }
     $('fontState').textContent = font ? MoeRules.fonts[font] +
       (state.fontApplied ? ' · 已应用' : ' · 未应用') : '原生';
@@ -110,6 +116,7 @@
     showGuard(state.fingerprintReady && !state.error, permitted);
     $('resetSite').hidden = !exact;
     $('grantSite').hidden = permitted;
+    $('grantSite').textContent = defaultPending ? '前往默认保护设置' : '授权此规则';
     $('reload').hidden = !state.languageReady && !state.fingerprintReady && type !== 'refresh';
   }
 
@@ -128,7 +135,7 @@
 
   for (const button of document.querySelectorAll('[data-group]')) {
     button.onclick = () => run(() => {
-      if (choice.group === button.dataset.group) return;
+      if (!defaultPending && choice.rule?.match !== 'default' && choice.group === button.dataset.group) return;
       if (choice.rule?.match === 'exact' &&
           hasOverrides(choice.rule) &&
           !confirm('切换分组会移除此主机的单独偏好。继续吗？')) return;
@@ -141,6 +148,8 @@
     return change();
   });
   $('grantSite').onclick = () => run(async () => {
+    if (defaultPending) return api.tabs.create({url: api.runtime.getURL('options.html#fallback')});
+    if (!choice.rule || choice.rule.match === 'default') return;
     if (!await grant(choice.rule)) throw new Error('未授权网站访问权限。');
     await render('refresh');
   });

@@ -75,12 +75,13 @@ globalThis.MoeLists = (() => {
 
   // Only predict the effect of host grants for the settings UI. The browser
   // remains authoritative for all actual registration and permission checks.
-  function dependencies(rules, items, trackingEnabled) {
+  function dependencies(rules, items, trackingEnabled, fallback) {
     const result = rules.filter(rule => rule.group !== 'native').map(rule => ({
       label: (rule.match === 'exact' ? '' : '*.') + rule.host, origins: MoeRules.patterns(rule),
     }));
     for (const item of items) result.push({label: displayName(item.name), origins: permissions(item)});
     if (trackingEnabled) result.push({label: '第三方跟踪拦截', origins: all});
+    if (MoeRules.fallback(fallback)) result.push({label: '默认保护', origins: all});
     return result;
   }
 
@@ -204,6 +205,14 @@ globalThis.MoeLists = (() => {
     });
   }
 
+  // Options and the permission panel read the same saved data. Share decoded
+  // payloads in this page only, never permission decisions or pending imports.
+  let savedItems = [];
+  function validateSaved(rows) {
+    savedItems = validate(rows, savedItems);
+    return savedItems;
+  }
+
   // Keep the legacy form readable. Convert only on a successful save.
   function serialize(items) {
     return items.map(({name, group, compiled, text}) => ({
@@ -248,6 +257,6 @@ globalThis.MoeLists = (() => {
     return {domains, exact, lookup};
   }
 
-  return Object.freeze({source, parse, binaryPreview, permissions, validate, serialize, index, maxBytes, all, displayName, onlinePrefix,
+  return Object.freeze({source, parse, binaryPreview, permissions, validate, validateSaved, serialize, index, maxBytes, all, displayName, onlinePrefix,
     dependencies, impact, unusedOrigins, selectBroad, overlaps});
 })();

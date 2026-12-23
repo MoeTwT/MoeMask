@@ -115,7 +115,7 @@ def install(browser, package, folder, *, grant_test_site=False, grant_tracking=F
         gecko_id = manifest['browser_specific_settings']['gecko']['id']
         options = webdriver.FirefoxOptions()
         options.add_argument('-headless')
-        options.set_preference('network.dns.localDomains', 'portal.test,a.b.portal.test,s1.assets.test')
+        options.set_preference('network.dns.localDomains', 'portal.test,a.b.portal.test,s1.assets.test,fresh.test')
         options.set_preference('network.proxy.type', 0)
         options.set_preference('dom.security.https_first', False)
         if os.getenv('FIREFOX_BIN'):
@@ -149,6 +149,20 @@ def check(driver, url):
     assert not state.get('error'), state
     grants = driver.execute_async_script('MoeUI.api.permissions.getAll().then(arguments[0])')
     assert not grants['origins'] and 'privacy' not in grants['permissions'], grants
+    # A saved choice alone must not activate an all-sites profile.
+    pending = driver.execute_async_script("""
+      const done = arguments[0], {api} = MoeUI;
+      (async () => {
+        await api.storage.local.set({fallback: 'site'});
+        const state = await api.runtime.sendMessage({type: 'refresh'});
+        const scripts = await api.scripting.getRegisteredContentScripts();
+        const rules = await api.declarativeNetRequest.getDynamicRules();
+        await api.storage.local.remove('fallback');
+        await api.runtime.sendMessage({type: 'refresh'});
+        done([state.fallbackPending, scripts.length, rules.length]);
+      })().catch(e => done({error: e.message}));
+    """)
+    assert pending == [True, 0, 0], pending
     version = 'v' + driver.execute_script('return MoeUI.api.runtime.getManifest().version')
     assert driver.find_element('id', 'buildVersion').text == version
     assert driver.find_element('css selector', '.aboutLink').get_attribute('href') == url + '/about.html'
@@ -549,6 +563,91 @@ def check_tracking(driver, url, server):
     print('Local tab analysis, navigation stop and clearing passed', flush=True)
 
 
+def check_fallback(driver, url, server):
+    # Reuse the all-sites permission granted during the tracking test. The
+    # first visit to fresh.test must already have both halves of its profile.
+    driver.get(url + '/options.html')
+    state = driver.execute_async_script("""
+      const done = arguments[0], config = MoeRules.defaults();
+      Object.assign(config.groups.personal, {language:'ja-JP', cpu:'4', ua:'firefox', os:'windows'});
+      Object.assign(config.groups.reading, {language:'ko-KR', cpu:'8', ua:'chrome', os:'macos'});
+      config.rules.push({host:'portal.test', match:'exact', group:'native'});
+      const domainLists = MoeLists.serialize([{name:'test.list', group:'reading', text:'+.portal.test'}]);
+      MoeUI.api.storage.local.set({config, domainLists})
+        .then(() => MoeUI.api.runtime.sendMessage({type:'refresh'}))
+        .then(done, e => done({error:e.message}));
+    """)
+    assert not state.get('error'), state
+    driver.refresh()
+    wait = WebDriverWait(driver, 10)
+    element = lambda key: driver.find_element('id', key)
+    wait.until(lambda d: element('fallbackMode').is_enabled())
+    assert element('fallbackMode').get_attribute('value') == 'native'
+    settings = driver.current_window_handle
+    driver.switch_to.new_window('tab')
+    site = driver.current_window_handle
+
+    def configure(mode):
+        driver.switch_to.window(settings)
+        driver.find_element('css selector', f'#fallbackMode option[value="{mode}"]').click()
+        wait.until(lambda d: element('saveFallback').is_enabled())
+        element('saveFallback').click()
+        wait.until(lambda d: element('fallbackMode').is_enabled() and element('fallbackMessage').text)
+        expected = '已关闭默认保护' if mode == 'native' else '默认保护已保存'
+        assert expected in element('fallbackMessage').text, (mode, element('fallbackMessage').text)
+        assert element('fallbackMode').get_attribute('value') == mode
+        driver.switch_to.window(site)
+
+    def visit(host):
+        server.ua = server.language = None
+        driver.get('http://%s:%d/' % (host, server.server_port))
+        first = driver.execute_script('return window.first')
+        assert first and server.ua and server.language, (host, first, server.ua, server.language)
+        return first, server.ua, server.language
+
+    def profile(host, language, cpu, platform, browser):
+        first, ua, header = visit(host)
+        assert ua == first['ua'] and browser in ua, (host, first, ua)
+        assert header == first['language'] == language, (host, first, header)
+        assert first['cpu'] == cpu and first['platform'] == platform, (host, first)
+
+    native = visit('portal.test')
+    configure('personal')
+    profile('fresh.test', 'ja-JP', 4, 'Win32', 'Firefox/161.')
+    driver.switch_to.window(settings)
+    state = driver.execute_async_script("""
+      const done = arguments[0], {api} = MoeUI;
+      api.tabs.query({currentWindow:true}).then(tabs => {
+        const tabId = tabs.find(t => t.url?.startsWith('http://fresh.test:')).id;
+        return api.runtime.sendMessage({type:'status', tabId, inspectOnly:true});
+      }).then(done, e => done({error:e.message}));
+    """)
+    assert state.get('fallback') == 'personal' and not state.get('error'), state
+    driver.switch_to.window(site)
+    # The exact native rule wins even inside the list's suffix. Children
+    # follow the list instead of the global default.
+    assert visit('portal.test') == native
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    configure('reading')
+    profile('fresh.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    configure('site')
+    assert visit('fresh.test') == native
+    protected = media_sample(driver)
+    driver.refresh()
+    assert media_sample(driver)['first'] == protected['first']
+    configure('strict')
+    assert visit('fresh.test') == native
+    assert driver.execute_script('return window.guards.worker') == 'SecurityError'
+    configure('native')
+    assert visit('fresh.test') == native
+    assert driver.execute_script('return window.guards.worker') == 'ok'
+    restored = media_sample(driver)
+    for key in ('first', 'sound'):
+        assert restored[key] != protected[key], ('fallback unchanged', key)
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    print('Default protection, first request and script, overrides and disable passed', flush=True)
+
+
 def check_navigation(driver, url, server):
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.support import expected_conditions as EC
@@ -813,4 +912,5 @@ if __name__ == '__main__':
                 with install(name, package, Path(tmp), grant_tracking=True) as (driver, url):
                     check_tracking(driver, url, probe)
                     check_navigation(driver, url, probe)
+                    check_fallback(driver, url, probe)
         probe.shutdown()

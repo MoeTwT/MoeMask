@@ -47,15 +47,19 @@ globalThis.MoeProfiles = (() => {
     const prefs = {...config.groups[rule.group], ...rule};
     return fixedScopes.map(scope => {
       const mask = media.reduce((m, field, i) => prefs[field] === scope ? m | (1 << i) : m, 0);
-      const label = scope === 'group' ? 'group/' + rule.group : 'site/' + rule.match + '/' + rule.host;
+      // A default and a list both use the actual document host in fixed.js.
+      // Keep existing per-host values stable when a list is added or removed.
+      const match = rule.match === 'default' ? 'list' : rule.match;
+      const label = scope === 'group' ? 'group/' + rule.group : 'site/' + match + '/' + rule.host;
       return {scope, mask, label};
     }).filter(item => item.mask);
   }
 
   const listRule = item => ({group: item.group, match: 'list', host: ''});
-  async function deriveSeeds(config, granted, storage, items = []) {
+  async function deriveSeeds(config, granted, storage, items = [], fallback = null) {
     const labels = new Set(config.rules.concat(items.map(listRule)).flatMap((rule, index) => granted[index] ?
       fixedChoices(config, rule).map(item => item.label) : []));
+    if (fallback) for (const item of fixedChoices(config, fallback)) labels.add(item.label);
     const seeds = new Map();
     if (!labels.size) return seeds;
     // Called only from the serialized background queue. Keep the root out of
@@ -131,10 +135,22 @@ globalThis.MoeProfiles = (() => {
 
   // A registered wildcard includes its apex. Exclude it for children-only
   // rules, and hand it back to the nearest parent when appropriate.
-  function plan(config, granted, browserUA, seeds = new Map(), lists = null) {
-    const owners = config.rules.concat((lists?.items ?? []).map(listRule)).map((rule, index) => ({
-      index, ...preferences(config, rule, granted[index], browserUA, seeds),
-    }));
+  function plan(config, granted, browserUA, seeds = new Map(), lists = null, fallback = null) {
+    // The caller passes a default only after checking both HTTP(S) grants.
+    // Manual and list indices never move. The optional last slot belongs to it.
+    const owners = config.rules.concat((lists?.items ?? []).map(listRule)).map((rule, index) =>
+      preferences(config, rule, granted[index], browserUA, seeds));
+    const root = fallback && {rule: fallback, owner: preferences(config, fallback, true, browserUA, seeds)};
+    if (root) owners.push(root.owner);
+    const profiles = new Map();
+    owners.forEach((owner, index) => {
+      if (root && index >= config.rules.length) {
+        const key = JSON.stringify(owner);
+        if (!profiles.has(key)) profiles.set(key, index);
+        owner.profile = profiles.get(key);
+      }
+      owner.index = index;
+    });
     const nodes = [], parents = new Map(), exact = new Set();
     function add(rule, index, bulk) {
       const node = {rule, owner: owners[index], bulk};
@@ -144,19 +160,42 @@ globalThis.MoeProfiles = (() => {
     }
     config.rules.forEach((rule, i) => add(rule, i, false));
     if (lists) {
-      for (const [host, i] of lists.domains) add({host, match: 'domain'}, config.rules.length + i, true);
-      for (const [host, i] of lists.exact) add({host, match: 'exact'}, config.rules.length + i, true);
+      // Compare with the nearest list boundary, not just the default. A nested
+      // exception can restore the default inside a differently configured tree.
+      // Manual boundaries are already accounted for by MoeLists.index.
+      function addList(host, i, match) {
+        const index = config.rules.length + i;
+        if (root) {
+          let parent = match === 'exact' ? lists.domains.get(host) : undefined;
+          for (let p = host.indexOf('.'); parent === undefined && p !== -1; p = host.indexOf('.', p + 1)) {
+            parent = lists.domains.get(host.slice(p + 1));
+          }
+          const inherited = parent === undefined ? root.owner : owners[config.rules.length + parent];
+          if (owners[index].profile === inherited.profile) return;
+        }
+        add({host, match}, index, true);
+      }
+      for (const [host, i] of lists.domains) addList(host, i, 'domain');
+      for (const [host, i] of lists.exact) addList(host, i, 'exact');
     }
 
     const scripts = [], headers = [], batches = new Map();
+    // Firefox treats a final DNS dot literally in match patterns and
+    // requestDomains. Only add the dotted forms with confirmed global grants.
+    const dotted = Boolean(root && /Firefox\//.test(browserUA));
+    function scriptPatterns(values) {
+      if (!dotted) return values;
+      return values.flatMap(value => value.endsWith('://*/*') ? [value] :
+        [value, value.slice(0, -2) + './*']);
+    }
     function register(owner, matches, excludes, id) {
       if (!owner.js.length) return;
       const script = {
-        id: 'moe-' + id, js: owner.js, matches, runAt: 'document_start',
+        id: 'moe-' + id, js: owner.js, matches: scriptPatterns(matches), runAt: 'document_start',
         world: 'MAIN', allFrames: owner.frames, persistAcrossSessions: true,
       };
       if (owner.frames) script.matchOriginAsFallback = true;
-      if (excludes?.length) script.excludeMatches = excludes;
+      if (excludes?.length) script.excludeMatches = scriptPatterns(excludes);
       scripts.push(script);
     }
     function exclude(node, match) {
@@ -193,6 +232,7 @@ globalThis.MoeProfiles = (() => {
         const ancestor = parents.get(host.slice(i + 1));
         if (ancestor) ancestors.push(ancestor);
       }
+      if (root) ancestors.push(root);
       const [parent] = ancestors;
       if (parent) {
         if (tree || !parents.has(host) || parent.rule.host === host) {
@@ -206,7 +246,12 @@ globalThis.MoeProfiles = (() => {
       if (bulk) {
         // Siblings can share a registration. Never batch an ancestor together
         // with a descendant: an exclusion would then cover both.
-        const key = [owner.index, match, ancestors.length, inherited].join('-');
+        const parts = [owner.index, match, ancestors.length, inherited];
+        if (!tree && (root || lists.exact.size > 1000)) {
+          const labels = host.split('.').length;
+          if (labels <= 8) parts.push(labels);
+        }
+        const key = parts.join('-');
         if (!batches.has(key)) batches.set(key, []);
         batches.get(key).push(node);
         continue;
@@ -218,23 +263,39 @@ globalThis.MoeProfiles = (() => {
     for (const node of nodes) {
       if (!node.bulk) register(node.owner, patterns(node.rule), node.exclude, node.owner.index);
     }
+    if (root) {
+      register(root.owner, ['http://*/*', 'https://*/*'], root.exclude, 'default');
+      // emit adds one to the base priority. Every allow boundary outranks 1.
+      emit(root.owner, 0, {urlFilter: '|http'}, 0);
+    }
     function listPattern(rule) {
       return '*://' + (rule.match === 'domain' ? '*.' : '') + rule.host + '/*';
     }
     for (const [key, batch] of batches) {
-      const [, match, level, inherited] = key.split('-');
+      const [, match, level, inherited, labels] = key.split('-');
       const {owner} = batch[0];
       const priority = match === 'exact' ? 1000 : 2 * (Number(level) + 1);
-      // DNR requestDomains includes subdomains. Keep exact hosts anchored in
-      // small regexes and never widen an exact CDN exception to its siblings.
-      for (let start = 0; start < batch.length; start += 4000) {
-        const part = batch.slice(start, start + 4000);
+      // requestDomains includes subdomains. Exact hosts always require an
+      // anchored regex too. Keep both types within a 4000-pattern batch.
+      const limit = dotted ? 2000 : 4000;
+      for (let start = 0; start < batch.length; start += limit) {
+        const part = batch.slice(start, start + limit);
         if (owner.js.length) register(owner, part.map(n => listPattern(n.rule)),
           part.flatMap(n => n.exclude ?? []), 'list-' + key + '-' + start);
         if (!owner.mask && !Number(inherited)) continue;
-        const domains = part.map(n => n.rule.host);
+        const hosts = part.map(n => n.rule.host);
+        const domains = dotted && (match === 'domain' || labels)
+          ? hosts.flatMap(host => [host, host + '.']) : hosts;
         if (match === 'domain') {
           emit(owner, priority, {requestDomains: domains, urlFilter: '|http'}, Number(inherited));
+        } else if (labels) {
+          // An inherited default can require both allow and modifyHeaders.
+          // Pair requestDomains with an anchored label count so one small regex
+          // covers the batch without matching descendants. Use the standard
+          // alternatives below for unusually deep names to limit RE2 expansion.
+          const regexFilter = '^https?://[a-z0-9-]+(\\.[a-z0-9-]+){' +
+            (Number(labels) - 1) + '}\\.?(:[0-9]+)?/';
+          emit(owner, priority, {requestDomains: domains, regexFilter}, Number(inherited));
         } else {
           // Pack exact hosts together to stay under the dynamic regex quota.
           // Leave room for the anchors and port in Chromium's RE2 budget.

@@ -83,7 +83,8 @@ globalThis.MoeCheck = (() => {
     if (state?.host !== host) throw new Error('Site changed');
     const saved = await api.storage.local.get('config');
     const config = MoeRules.validate(saved.config ?? MoeRules.defaults());
-    const fallback = state.list?.host === host ? {host, match: 'list', group: state.list.group} : null;
+    const fallback = state.list?.host === host ? {host, match: 'list', group: state.list.group} :
+      MoeRules.fallback(state.fallback);
     const profile = MoeRules.resolve(config, host, fallback);
     const identity = MoeRules.identity(profile.ua, profile.os, browserUA);
     const expected = {
@@ -101,11 +102,14 @@ globalThis.MoeCheck = (() => {
     const requested = headers.length || Object.values(expected).some(Boolean) ||
       profile.canvas || profile.webgl || profile.audio || profile.workers || profile.resources ||
       ['same', 'block'].includes(profile.frames);
-    const registration = state.error || (state.fingerprintReady ? '已注册，修改后需刷新网站' :
+    const pending = !profile.rule && state.fallbackPending;
+    const registration = state.error || (pending ? '默认保护缺少全站权限' : state.fingerprintReady ? '已注册，修改后需刷新网站' :
       requested ? '未就绪' : '未启用指纹规则');
     const group = profile.group === 'native' ? '原生' : config.groups[profile.group].name;
     return {profile, expected, summary: [
-      ['配置目标', group + (profile.rule?.match === 'list' ? ' · 规则集' : '')],
+      ['配置目标', profile.rule?.match === 'default' ?
+        '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) :
+        group + (profile.rule?.match === 'list' ? ' · 规则集' : '')],
       ['规则状态', registration],
       ['请求头预期', headers.join(' · ') || '保留原生值'],
     ]};

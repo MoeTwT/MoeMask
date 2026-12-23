@@ -8,7 +8,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   const dnr = api.declarativeNetRequest;
   const limit = 'disable_non_proxied_udp';
   const ours = setting => setting?.levelOfControl === 'controlled_by_this_extension';
-  let context;
+  let context, tracking, lastBadge;
   let navigation = MoeNavigation.settings();
   let queue = Promise.resolve();
 
@@ -34,7 +34,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     }
     for (const old of current) {
       const next = wanted.get(old.id);
-      if (next && same(old.js, next.js) && samePatterns(old.matches, next.matches)
+      if (next && old.persistAcrossSessions !== false && same(old.js, next.js) && samePatterns(old.matches, next.matches)
           && samePatterns(old.excludeMatches, next.excludeMatches)
           && old.world === next.world && old.runAt === next.runAt && Boolean(old.allFrames) === next.allFrames
           && Boolean(old.matchOriginAsFallback) === Boolean(next.matchOriginAsFallback)) {
@@ -46,6 +46,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (verify && (obsolete.length || wanted.size)) throw Error('页面脚本校验失败');
     if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
     if (wanted.size) await api.scripting.registerContentScripts([...wanted.values()]);
+    return Boolean(obsolete.length || wanted.size);
   }
 
   // Keep profile rules separate from tracker blocking, including during rollback.
@@ -81,8 +82,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       if (!sameHeaders(await headers(), plan.headers)) throw Error('网络规则校验失败');
     }
     progress.phase = '页面指纹';
-    await syncScripts(plan.scripts);
-    await syncScripts(plan.scripts, true);
+    if (await syncScripts(plan.scripts)) await syncScripts(plan.scripts, true);
   }
 
   // Retain small references to authorized lists, not a second copy of their contents.
@@ -94,22 +94,35 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     }));
   }
 
-  async function prepare(config, domainLists) {
-    const granted = await Promise.all(config.rules.map(rule =>
+  async function prepare(config, domainLists, mode) {
+    const requested = rules.fallback(mode);
+    const fallback = requested && await api.permissions.contains({origins: MoeLists.all}) ? requested : null;
+    const fallbackPending = Boolean(requested && !fallback);
+    const granted = fallback ? config.rules.map(() => true) : await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
-    let partial = config.rules.some((rule, i) => rule.group !== 'native' && !granted[i]);
+    let partial = fallbackPending || config.rules.some((rule, i) => rule.group !== 'native' && !granted[i]);
     const items = [];
-    for (const item of MoeLists.validate(domainLists, context?.lists?.items)) {
-      if (await api.permissions.contains({origins: MoeLists.permissions(item)})) {
+    for (const item of MoeLists.validate(domainLists, context?.items)) {
+      if (fallback || await api.permissions.contains({origins: MoeLists.permissions(item)})) {
         items.push(item);
         granted.push(true);
       } else partial = true;
     }
-    const enabled = items.length || config.rules.some(r => r.group !== 'native');
+    const enabled = fallback || items.length || config.rules.some(r => r.group !== 'native');
     const protection = partial ? 'partial' : enabled ? 'normal' : 'idle';
-    const snapshot = JSON.stringify([config, granted, protection, items.map(({name, group, text, compiled}) =>
-      [name, group, text, compiled])]);
-    return {config, granted, items, snapshot, protection};
+    const fallbackMode = fallback ? mode : null;
+    // Display names do not affect the registration plan. Compare large validated
+    // payloads directly instead of serializing them into another multi-MB string.
+    const groups = Object.values(config.groups).map(({name, ...prefs}) => prefs);
+    const snapshot = JSON.stringify([groups, config.rules, granted, protection, fallbackMode, fallbackPending,
+      items.map(({name, group}) => [name, group])]);
+    return {config, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,
+      resolve: rules.resolver(config), indices: new Map(config.rules.map((rule, i) => [rule, i]))};
+  }
+
+  function samePayloads(items, previous) {
+    return items.length === previous?.length && items.every((item, i) =>
+      item.text === previous[i].text && item.compiled === previous[i].compiled);
   }
 
   async function activate(next, progress) {
@@ -117,20 +130,18 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (items.length) {
       const previous = context?.lists;
       const boundaries = JSON.stringify(config.rules.map(({host, match}) => [host, match]));
-      const reusable = previous?.boundaries === boundaries && previous.items.length === items.length
-        && items.every((item, i) => item.text === previous.items[i].text &&
-          item.compiled === previous.items[i].compiled);
+      const reusable = previous?.boundaries === boundaries && samePayloads(items, previous.items);
       next.lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
     }
-    const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);
-    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, next.lists);
+    const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items, next.fallback);
+    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, next.lists, next.fallback);
     await install(plan, progress);
     next.active = plan.active;
   }
 
   async function restore(verified) {
     // Re-read after failure: permissions or scope may have changed mid-update.
-    const {config: saved, domainLists = []} = await api.storage.local.get(['config', 'domainLists']);
+    const {config: saved, domainLists = [], fallback} = await api.storage.local.get(['config', 'domainLists', 'fallback']);
     const source = rules.validate(saved ?? rules.defaults());
     const old = rules.validate(verified.config);
     const key = rule => rule.match + ':' + rule.host;
@@ -146,8 +157,12 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       const index = refs.findIndex(item => item.name === name && item.digest === digest);
       return index < 0 ? [] : [{...candidates[index], group}];
     });
-    const previous = await prepare(old, items);
-    if (!previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
+    // Do not re-enable global coverage after disabling it or over an unverified list.
+    const restoreDefault = verified.fallback === fallback && Array.isArray(domainLists) &&
+      domainLists.length === items.length && refs.every((ref, i) =>
+        ref.name === items[i].name && ref.group === items[i].group);
+    const previous = await prepare(old, items, restoreDefault ? fallback : null);
+    if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
       throw Error('无可恢复规则');
     }
     await activate(previous, {});
@@ -157,8 +172,8 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     return previous;
   }
 
-  async function checkpoint({config, granted}, refs, verified) {
-    const value = {config, granted, refs};
+  async function checkpoint({config, granted, fallbackMode}, refs, verified) {
+    const value = {config, granted, refs, fallback: fallbackMode};
     if (JSON.stringify(verified) !== JSON.stringify(value)) {
       await api.storage.local.set({verifiedProfiles: value});
     }
@@ -168,12 +183,16 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     let verified;
     const progress = {phase: '站点配置'};
     try {
-      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation']);
+      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback']);
       navigation = MoeNavigation.settings(data.navigation);
       verified = data.verifiedProfiles;
       const config = rules.validate(data.config ?? rules.defaults());
-      const next = await prepare(config, data.domainLists ?? []);
-      if (next.items.length && context?.snapshot === next.snapshot && !context.error) return;
+      const next = await prepare(config, data.domainLists ?? [], data.fallback);
+      if (context?.snapshot === next.snapshot && !context.error && samePayloads(next.items, context.items)) {
+        // Only labels may have changed. Keep the resolver and its rule identities together.
+        for (const [id, group] of Object.entries(config.groups)) context.config.groups[id].name = group.name;
+        return;
+      }
       const refs = await references(next.items);
       await activate(next, progress);
       progress.phase = '恢复记录';
@@ -241,13 +260,15 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       state.host = hostname;
       const listIndex = context.lists?.lookup(hostname.replace(/\.$/, ''));
       const item = context.lists?.items[listIndex];
-      const fallback = item ? {group: item.group, match: 'list', host: hostname} : null;
-      const choice = rules.resolve(config, hostname, fallback);
-      if (choice.rule && choice.group !== 'native') {
-        const fromList = choice.rule === fallback;
-        if (fromList) state.list = {group: item.group, name: MoeLists.displayName(item.name), host: hostname};
-        const index = fromList ? config.rules.length + listIndex : config.rules.indexOf(choice.rule);
-        if (granted[index]) {
+      const candidate = item ? {group: item.group, match: 'list', host: hostname} : context.fallback;
+      const choice = context.resolve?.(hostname, candidate);
+      if (!choice?.rule) state.fallbackPending = Boolean(context.fallbackPending);
+      if (choice?.rule && choice.group !== 'native') {
+        const inherited = choice.rule === candidate;
+        if (inherited && item) state.list = {group: item.group, name: MoeLists.displayName(item.name), host: hostname};
+        if (inherited && !item) state.fallback = context.fallbackMode;
+        const index = inherited ? config.rules.length + (listIndex ?? context.items.length) : context.indices.get(choice.rule);
+        if (state.fallback || granted[index]) {
           font = choice.font;
           state.fingerprintReady = Boolean(context.active[index] && !error);
           if ((choice.ua || choice.os) && !rules.identity(choice.ua, choice.os, globalThis.navigator?.userAgent)) {
@@ -287,7 +308,12 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   }
 
   async function sync(tabId) {
+    const previous = context, before = navigation;
     await load();
+    if (previous === context && before.enabled === navigation.enabled && before.unknown === navigation.unknown) {
+      if (Number.isInteger(tabId)) return apply(await api.tabs.get(tabId));
+      return;
+    }
     const tabs = await api.tabs.query({});
     const states = await Promise.all(tabs.map(tab => apply(tab, true)));
     return states[tabs.findIndex(t => t.id === tabId)];
@@ -348,8 +374,11 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   }
 
   // The badge summarizes extension registrations globally, not the active site's traffic.
-  async function badge(state) {
-    state.tracking = await MoeTracking.sync(api);
+  async function badge(state, refresh) {
+    // Tracker rules have their own ID range. Profile installs never change them.
+    // Check on startup, edits, permission changes and explicit refresh, not each popup.
+    if (refresh || !tracking || tracking.error) tracking = await MoeTracking.sync(api);
+    state.tracking = tracking;
     let protection = context?.protection ?? 'failed';
     if (protection === 'idle' && (state.rtc.controlled || state.tracking.active)) protection = 'normal';
     if (protection !== 'failed' &&
@@ -362,10 +391,12 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       partial: ['!', '#9b5700', '部分保护需检查'],
       failed: ['×', '#b62236', '站点保护加载失败'],
     }[protection];
-    if (api.action) await Promise.allSettled([
+    if (!api.action || lastBadge === protection) return;
+    const results = await Promise.allSettled([
       api.action.setBadgeText({text}), api.action.setBadgeBackgroundColor({color}),
       api.action.setTitle({title: 'MoeMask · ' + title}),
     ]);
+    lastBadge = results.every(r => r.status === 'fulfilled') ? protection : null;
   }
 
   async function respond(message) {
@@ -390,7 +421,8 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         mode: 'native', controlled: false, canDisable: false, level: 'unavailable', policy: '',
       }));
     }
-    await badge(state);
+    if (!state.host) state.fallbackPending = Boolean(context?.fallbackPending);
+    await badge(state, message.type === 'refresh' || message.trackingChanged);
     return state;
   }
 
@@ -432,8 +464,8 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.config || changes.domainLists || changes.navigation) refresh();
-    else if (changes.tracking) enqueue(() => respond({type: 'status'}));
+    if (changes.config || changes.domainLists || changes.navigation || changes.fallback) refresh();
+    else if (changes.tracking) enqueue(() => respond({type: 'status', trackingChanged: true}));
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {
     if (change.status !== 'complete' || !/^https?:\/\//.test(tab.url ?? '')) return;

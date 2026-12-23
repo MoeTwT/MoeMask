@@ -315,3 +315,12 @@ dialog::backdrop { background: #1e1b3652; }
 #containers .row { margin-top: 10px; }
 #containers select { padding: 6px; }
 #navigationState { color: var(--accent); }
+
+#fallback { scroll-margin-top: 16px; }
+#fallback .row { flex-wrap: wrap; }
+#fallback .fallbackControls { align-items: flex-end; margin-top: 12px; }
+#fallback .fallbackControls label { flex: 1 1 260px; min-width: 0; }
+#fallbackState { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+#fallbackHint, #fallbackMessage { color: var(--accent); }
+#fallbackMessage:empty { display: none; }
+#fallbackMessage.error { color: #a53947; }

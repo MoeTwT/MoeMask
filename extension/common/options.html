@@ -70,13 +70,27 @@
         <p>分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。字体只改变网页显示，无法隐藏已安装的字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。</p>
       </details>
     </form>
+    <section id="fallback" class="card" aria-labelledby="fallbackTitle">
+      <div class="row">
+        <h2 id="fallbackTitle">默认保护 <span class="badge" id="fallbackState">读取中</span></h2>
+        <button class="link" id="fallbackReview">管理网站权限</button>
+      </div>
+      <p>用于未匹配手动规则和域名规则集的网站。在扩展弹窗选择「原生」可为本站添加例外。全局 WebRTC 和第三方拦截单独管理。</p>
+      <div class="row fallbackControls">
+        <label>未匹配的网站<select id="fallbackMode" autocomplete="off" aria-describedby="fallbackHint" disabled></select></label>
+        <button class="primary" id="saveFallback" disabled>保存默认保护</button>
+      </div>
+      <p id="fallbackHint" aria-live="polite"></p>
+      <p>启用需授予所有 HTTP 和 HTTPS 网站权限，可能同时激活其他待授权规则。撤回权限将暂停默认保护，重新授权后自动恢复。关闭后可检查并收回多余权限。</p>
+      <p id="fallbackMessage" role="status"></p>
+    </section>
     <section>
       <div class="row">
         <h2>站点规则 <span id="count"></span></h2>
         <button id="addRule" class="primary"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>添加规则</button>
       </div>
       <div id="rules" class="card"></div>
-      <p>精确规则优先，其次匹配最具体的子域规则。未匹配的网站保持原生设置。分组不会切换代理或隔离账号。</p>
+      <p>精确规则优先，其次匹配最具体的子域规则。未匹配时依次检查域名规则集和默认保护。分组不会切换代理或隔离账号。</p>
       <details>
         <summary>管理已授予的网站权限</summary>
         <p>移除规则不会自动收回网站权限。撤回权限可能影响多个站点，已有规则将保留。</p>

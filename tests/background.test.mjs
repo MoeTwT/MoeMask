@@ -49,7 +49,7 @@ function setup(firefox = false) {
       setBadgeText({text}) { api.badge = text; }, setBadgeBackgroundColor() {}, setTitle() {},
     },
     storage: {local: {
-      get: async () => ({config: api.config, domainLists: api.domainLists,
+      get: async () => ({config: api.config, domainLists: api.domainLists, fallback: api.fallback, mediaKey: api.mediaKey,
         verifiedProfiles: api.verifiedProfiles, rtcIntent: api.rtcIntent, tracking: api.tracking}),
       set: async data => Object.assign(api, structuredClone(data)),
     }, onChanged: event()},
@@ -442,4 +442,103 @@ test('a corrupt replacement list cannot erase unrelated verified site preference
   assert.equal(result.recovered, true);
   assert.equal(api.installed.length, 2);
   assert.equal(api.verifiedProfiles.refs.length, 0);
+});
+
+for (const firefox of [false, true]) {
+  const name = firefox ? 'Firefox' : 'Chrome';
+  test(name + ' never infers a default from broad grants and suspends it on revocation', async () => {
+    const {api, send, restart} = setup(firefox);
+    api.config.rules = [];
+    api.tracking = {enabled: true};
+    const refresh = () => send('refresh', {tabId: 1});
+    assert.equal((await refresh()).fallback, undefined);
+    assert.equal(api.registered.size, 0);
+    api.fallback = 'strict';
+    api.storage.onChanged.fire({fallback: {}}, 'local');
+    const strict = await send('status', {tabId: 1});
+    assert.equal(strict.fallback, 'strict');
+    assert.ok(strict.fingerprintReady && strict.tracking.active && !strict.fontApplied);
+    const js = [...api.registered.values()][0].js;
+    assert.ok(js.includes('profiles/workers-block.js'));
+    assert.ok(js.includes('profiles/fixed-site-7.js'));
+    assert.equal(api.mediaKey.length, 32);
+    assert.ok(!JSON.stringify(strict).includes('mediaKey'));
+    restart();
+    assert.equal((await refresh()).fallback, 'strict');
+    assert.deepEqual([...api.registered.values()][0].js.join(), js.join());
+    api.hosts = false;
+    api.permissions.onRemoved.fire({});
+    const revoked = await send('status', {tabId: 1});
+    assert.equal(revoked.protection, 'partial');
+    assert.ok(revoked.fallbackPending && !revoked.fallback && !revoked.fingerprintReady);
+    assert.equal(api.registered.size, 0);
+    assert.equal(api.installed.length, 0);
+    api.hosts = true;
+    api.permissions.onAdded.fire({});
+    assert.equal((await send('status', {tabId: 1})).fallback, 'strict');
+    api.fallback = 'native';
+    assert.equal((await refresh()).fallback, undefined);
+    assert.equal(api.registered.size, 0);
+    assert.ok(api.installed.every(rule => rule.action.type === 'block'));
+  });
+}
+
+test('fallback needs both origin grants, independently of manual host access', async () => {
+  const {api, send, tab} = setup();
+  api.fallback = 'site';
+  api.permissions.contains = async ({origins}) => Boolean(origins && !origins.includes('https://*/*'));
+  const state = await send('refresh', {tabId: 1});
+  assert.equal(state.fallback, undefined);
+  assert.ok(!state.fallbackPending && state.languageReady);
+  tab.url = 'https://other.test/';
+  assert.equal((await send('status', {tabId: 1})).fallbackPending, true);
+  assert.equal((await send('status')).fallbackPending, true);
+  assert.ok([...api.registered.values()].every(s => s.matches.every(p => p.includes('example.org'))));
+});
+
+test('failed changes preserve explicit native exceptions and never revive a disabled default', async () => {
+  const {api, send} = setup();
+  api.fallback = 'reading';
+  api.config.rules = [];
+  const refresh = () => send('refresh', {tabId: 1});
+  assert.equal((await refresh()).fallback, 'reading');
+  const register = api.scripting.registerContentScripts;
+  api.scripting.registerContentScripts = async scripts => {
+    if (scripts.some(s => s.js.includes('profiles/cpu-4.js'))) throw Error();
+    return register(scripts);
+  };
+  api.config.groups.reading.cpu = '4';
+  api.config.rules.push({match:'exact', host:'a.example.org', group:'native'});
+  const recovered = await refresh();
+  assert.ok(recovered.recovered && !recovered.fallback && !recovered.languageReady);
+  assert.ok([...api.registered.values()][0].excludeMatches.includes('https://a.example.org/*'));
+  api.fallback = 'native';
+  api.config.rules.push({match:'exact', host:'other.example', group:'reading'});
+  const failed = await refresh();
+  assert.equal(failed.protection, 'failed');
+  assert.equal(api.registered.size, 0);
+  assert.equal(api.installed.length, 0);
+});
+
+test('warm status and display edits avoid re-reading script plans and messaging all tabs', async () => {
+  const {api, send} = setup();
+  api.domainLists = [{name:'test', group:'reading', text:'+.other.test'}];
+  await send('refresh');
+  const calls = {scripts:0, tabs:0, rules:0, badge:0};
+  api.scripting.getRegisteredContentScripts = async () => { calls.scripts++; return [...api.registered.values()]; };
+  api.tabs.query = async () => { calls.tabs++; return []; };
+  api.declarativeNetRequest.getDynamicRules = async () => { calls.rules++; return api.installed; };
+  api.action.setBadgeText = () => { calls.badge++; };
+  await send('status');
+  assert.deepEqual(calls, {scripts:0, tabs:0, rules:0, badge:0});
+  api.config.groups.reading.name = 'new label';
+  await send('refresh');
+  assert.equal(calls.scripts + calls.tabs + calls.badge, 0);
+  api.tracking = {enabled: true};
+  api.storage.onChanged.fire({tracking: {}}, 'local');
+  assert.equal((await send('status')).tracking.active, true);
+  api.config.groups.reading.language = 'ja-JP';
+  await send('refresh');
+  assert.ok(calls.scripts && calls.tabs);
+  assert.ok(JSON.stringify(api.installed).includes('ja-JP'));
 });

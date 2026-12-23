@@ -253,13 +253,13 @@
   $('permissions').before(result);
 
   async function snapshot() {
-    const [{origins = []}, current, {domainLists = [], tracking}] = await Promise.all([
-      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking']),
+    const [{origins = []}, current, {domainLists = [], tracking, fallback}] = await Promise.all([
+      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'fallback']),
     ]);
-    const items = MoeLists.validate(domainLists, access?.items);
-    const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled);
+    const items = MoeLists.validateSaved(domainLists);
+    const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled, fallback);
     const unused = MoeLists.unusedOrigins(deps, origins);
-    return {origins, deps, unused, items};
+    return {origins, deps, unused};
   }
 
   // Firefox needs the request to stay in the click handler. Refresh the
@@ -282,6 +282,91 @@
   }
 
   globalThis.MoeAccess = Object.freeze({impact, confirmGrant, confirmAll: () => confirmGrant(MoeLists.all), review});
+
+  // The default applies independently of imported groups and rule files.
+  const mode = $('fallbackMode'), applyDefault = $('saveFallback');
+  const fallbackMessage = $('fallbackMessage');
+  const fallbackModes = ['native', 'personal', 'reading', 'site', 'strict'];
+  let savedMode, savedGroups, allGranted, saving = false, revision = 0;
+
+  function previewDefault() {
+    const selected = mode.value;
+    const group = savedGroups[selected];
+    const hints = {
+      native: '不应用默认站点偏好。手动规则和域名规则集照常生效。',
+      site: '按网站固定 Canvas、WebGL 和音频读数。其他偏好保持原生，精确编辑可能受影响。',
+      strict: '按网站固定媒体指纹，限制设备提示，阻止新建后台线程和加载框架，仅允许同源连接。其他偏好保持原生。登录、视频或在线编辑可能失效。',
+    };
+    $('fallbackHint').textContent = group ?
+      '使用此分组已保存的全部偏好，之后修改分组也会同步影响未匹配的网站。' +
+        [MoeRules.fonts[group.font], MoeRules.languages[group.language],
+          '指纹偏好 ' + describe(group).count + ' 项', guardSummary(group)].join(' · ') :
+      hints[selected];
+    const grantNeeded = selected !== 'native' && !allGranted;
+    const retry = selected === savedMode && selected !== 'native';
+    applyDefault.textContent = grantNeeded ? '授权并保存' : retry ? '重新应用' : '保存默认保护';
+    applyDefault.disabled = saving || (selected === 'native' && savedMode === 'native');
+  }
+
+  async function showFallback() {
+    const token = ++revision;
+    const [{fallback = 'native'}, current, granted] = await Promise.all([
+      api.storage.local.get('fallback'), read(), api.permissions.contains({origins: MoeLists.all}),
+    ]);
+    if (revision !== token || saving) return;
+    const selected = savedMode === fallback ? mode.value : fallback;
+    if (savedMode !== fallback && !mode.disabled) fallbackMessage.textContent = '';
+    savedMode = fallback;
+    savedGroups = current.groups;
+    allGranted = granted;
+    choices(mode, Object.fromEntries(fallbackModes.map(key => [key, MoeRules.fallbackLabel(key, savedGroups)])));
+    mode.value = fallbackModes.includes(selected) ? selected : 'native';
+    mode.disabled = false;
+    const badge = $('fallbackState');
+    const invalid = !fallbackModes.includes(savedMode);
+    const pending = !invalid && savedMode !== 'native' && !allGranted;
+    badge.classList.toggle('warning', invalid || pending);
+    badge.textContent = invalid ? '设置无效' :
+      (pending ? '待授权 · ' : '已选 · ') + MoeRules.fallbackLabel(savedMode, savedGroups);
+    previewDefault();
+  }
+
+  mode.onchange = () => {
+    fallbackMessage.textContent = '';
+    previewDefault();
+  };
+  $('fallbackReview').onclick = review;
+  applyDefault.onclick = () => run(async () => {
+    if (saving || !fallbackModes.includes(mode.value)) return;
+    const next = mode.value;
+    saving = mode.disabled = applyDefault.disabled = true;
+    ++revision;
+    fallbackMessage.textContent = '';
+    try {
+      if (next !== 'native') {
+        // Keep the actual request inside the click gesture in Firefox.
+        if (!confirmGrant(MoeLists.all)) return;
+        if (!allGranted && !await api.permissions.request({origins: MoeLists.all})) {
+          throw Error('未获得全站访问权限，设置保持原样。');
+        }
+        if (!await api.permissions.contains({origins: MoeLists.all})) throw Error('全站权限已变化，请重试。');
+      }
+      if (((await api.storage.local.get('fallback')).fallback ?? 'native') !== savedMode) {
+        throw Error('其他页面已修改默认保护，请重新选择。');
+      }
+      await api.storage.local.set({fallback: next});
+      const state = await sync('refresh');
+      if (state.error) throw Error(state.error);
+      if (state.fallbackPending) throw Error('默认保护仍缺少全站访问权限，请核对后重试。');
+      fallbackMessage.classList.remove('error');
+      fallbackMessage.textContent = next === 'native' ?
+        '已关闭默认保护。请刷新相关网页，可在「管理网站权限」中收回多余授权。' :
+        '默认保护已保存，请刷新相关网页。';
+    } finally {
+      saving = false;
+      await showFallback();
+    }
+  }, fallbackMessage);
 
   async function grantedDependencies(deps) {
     const granted = await Promise.all(deps.map(dep => api.permissions.contains({origins: dep.origins})));
@@ -362,12 +447,13 @@
   function invalidate() {
     access = null;
     run(showPermissions);
+    run(showFallback);
   }
   for (const change of [api.permissions.onAdded, api.permissions.onRemoved]) {
     change.addListener(invalidate);
   }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking)) invalidate();
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback)) invalidate();
   });
 
   async function refresh(message) {
@@ -506,13 +592,13 @@
       throw new Error('无法解析文件，请选择有效的 JSON 配置。');
     }
     const next = MoeRules.validate(value);
-    if (!confirm('导入 ' + next.rules.length + ' 条规则并覆盖当前分组和规则？\n已授权站点的规则将立即启用，其他站点需要逐条授权。')) return;
+    if (!confirm('导入 ' + next.rules.length + ' 条规则并覆盖当前分组和规则？\n已授权站点的规则将立即启用，其他站点需要逐条授权。默认保护如跟随分组，也将采用导入后的偏好。')) return;
     await commit(next, true);
   });
 
   run(async () => {
     config = await read();
     showGroups();
-    await Promise.all([showRules(), showPermissions(), sync()]);
+    await Promise.all([showRules(), showPermissions(), showFallback(), sync()]);
   });
 })();

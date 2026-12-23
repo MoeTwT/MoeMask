@@ -172,3 +172,48 @@ test('desktop presets agree across UA, platform, OS and partial choices', () => 
   assert.equal(identity('', 'linux', 'Unknown'), null);
   assert.equal(identity('unknown', 'macos'), null);
 });
+
+test('indexed manual lookup respects boundaries and keeps original rule references', () => {
+  const policy = config(
+    {host: 'example.org', match: 'domain', group: 'personal'},
+    children('sub.example.org'), exact('child.sub.example.org', 'native'),
+    exact('例子.测试', 'reading'),
+  );
+  const lookup = MoeRules.resolver(policy);
+  const otherwise = MoeRules.fallback('strict');
+  const inputs = [
+    ['example.org', 0], ['sub.example.org', 0], ['a.sub.example.org', 1],
+    ['CHILD.SUB.EXAMPLE.ORG.', 2], ['grand.child.sub.example.org', 1],
+    ['例子。测试', 3],
+  ];
+  for (const [host, index] of inputs) {
+    assert.equal(lookup(host, otherwise).rule, policy.rules[index]);
+    assert.deepEqual(lookup(host), resolve(policy, host));
+  }
+  assert.equal(lookup('lookalikeexample.org', otherwise).rule, otherwise);
+  assert.equal(lookup('unmatched.test', otherwise).rule, otherwise);
+  assert.deepEqual(lookup('http://wrong.test', otherwise), native);
+  assert.deepEqual(lookup('[::1]', otherwise), native);
+});
+
+test('template defaults never inherit personal identity or allow imported default rules', () => {
+  const policy = config(exact('except.test', 'native'));
+  Object.assign(policy.groups.personal, {ua: 'firefox', os: 'linux', cpu: '4', memory: '4',
+    screen: '1920x1080', timezone: 'Asia/Tokyo', touch: '5', language: 'zh-CN', workers: 'block'});
+  for (const mode of ['native', undefined, 'constructor', '', 'unknown', ['site']]) {
+    assert.equal(MoeRules.fallback(mode), null);
+  }
+  const lookup = MoeRules.resolver(policy);
+  for (const mode of ['site', 'strict']) {
+    const synthetic = MoeRules.fallback(mode);
+    assert.equal(synthetic.match, 'default');
+    const expected = {...native, rule: synthetic, group: 'personal', canvas: 'site', webgl: 'site', audio: 'site'};
+    if (mode === 'strict') Object.assign(expected, {frames: 'block', workers: 'block', hints: 'block', resources: 'same'});
+    assert.deepEqual(lookup('example.org', synthetic), expected);
+    assert.equal(lookup('except.test', synthetic).group, 'native');
+    assert.throws(() => config(synthetic));
+    assert.throws(() => patterns(synthetic));
+  }
+  assert.equal(lookup('example.org', MoeRules.fallback('personal')).ua, 'firefox');
+  assert.equal(lookup('example.org', MoeRules.fallback('reading')).font, 'serif');
+});
