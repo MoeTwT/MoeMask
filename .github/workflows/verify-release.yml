@@ -139,6 +139,39 @@ jobs:
             echo "::error::Configure AMO_JWT_ISSUER and AMO_JWT_SECRET for unlisted signing."
             exit 1
           fi
+          # A release retry can follow successful signing. Look up the exact
+          # unlisted version first. Mozilla does not allow resubmitting it.
+          node --input-type=module <<'JS'
+          import {mkdir, writeFile} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          const tmp = process.env.RUNNER_TEMP;
+          const {JwtApiAuth} = await import(pathToFileURL(tmp + '/amo/node_modules/web-ext/lib/util/submit-addon.js'));
+          const auth = new JwtApiAuth({apiKey: process.env.WEB_EXT_API_KEY, apiSecret: process.env.WEB_EXT_API_SECRET});
+          const headers = {Authorization: await auth.getAuthHeader(), 'User-Agent': 'web-ext/10.10.0'};
+          const origin = 'https://addons.mozilla.org';
+          const version = process.env.VERSION;
+          const url = origin + '/api/v5/addons/addon/moemask@moetwt.github.io/versions/' + version + '/';
+          const response = await fetch(url, {headers, redirect: 'error'});
+          if (response.status === 404) process.exit(0);
+          if (!response.ok) throw Error('Mozilla version lookup failed: ' + response.status);
+          const found = await response.json();
+          if (found.version !== version || found.channel !== 'unlisted' || found.file?.status !== 'public') {
+            throw Error('Existing version not available as an approved unlisted XPI.');
+          }
+          const file = new URL(found.file.url);
+          if (file.origin !== origin) throw Error('Unexpected Mozilla download origin');
+          const download = await fetch(file, {headers});
+          if (!download.ok) throw Error('Mozilla download failed: ' + download.status);
+          const bytes = Buffer.from(await download.arrayBuffer());
+          if ('sha256:' + createHash('sha256').update(bytes).digest('hex') !== found.file.hash) {
+            throw Error('Mozilla file hash mismatch');
+          }
+          await mkdir(tmp + '/signed', {recursive:true});
+          await writeFile(tmp + '/signed/reused.xpi', bytes);
+          console.log('Retrieved the existing unlisted Firefox version from Mozilla.');
+          JS
+          if [[ -f "$RUNNER_TEMP/signed/reused.xpi" ]]; then exit 0; fi
           "$RUNNER_TEMP/amo/node_modules/.bin/web-ext" sign --channel unlisted \
             --source-dir "$RUNNER_TEMP/firefox" --artifacts-dir "$RUNNER_TEMP/signed" \
             --timeout 300000 --approval-timeout 900000
@@ -161,9 +194,14 @@ jobs:
                   raise SystemExit('Invalid or unsigned XPI')
               if {n for n in names if not n.upper().startswith('META-INF/')} != set(source.namelist()):
                   raise SystemExit('Unexpected XPI resources')
-              for name in source.namelist():
-                  if packed.read(name) != source.read(name):
-                      raise SystemExit('The signed Firefox bundle differs from the verified source')
+              # The signer may reserialize JSON. Require identical manifest
+              # values, including permissions, and byte identity for all code.
+              if manifest != json.loads(source.read('manifest.json')):
+                  raise SystemExit('Firefox manifest content changed during signing')
+              changed = [name for name in source.namelist() if name != 'manifest.json'
+                         and packed.read(name) != source.read(name)]
+              if changed:
+                  raise SystemExit(f'Firefox resources changed during signing: {changed[:10]}')
           pathlib.Path(stem + '.xpi').write_bytes(signed.read_bytes())
           PY
       - name: Add signed package checksums
