@@ -86,6 +86,8 @@
     const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
     choice = MoeRules.resolve(config, host, source && {group: source.group, match: 'list', host});
     const {rule, font, language} = choice;
+    $('navigationState').hidden = !state.navigation;
+    $('navigationState').textContent = state.navigation || '';
     const permitted = rule?.match === 'list' || await hasPermission(rule);
     const exact = rule?.match === 'exact';
     $('sitePanel').hidden = false;

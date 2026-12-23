@@ -102,6 +102,8 @@ def install(browser, package, folder, *, grant_test_site=False, grant_tracking=F
         options = webdriver.ChromeOptions()
         options.enable_webextensions = True
         options.enable_bidi = True
+        # Keep confirmation dialogs open long enough to assert their text and cancel.
+        options.set_capability('unhandledPromptBehavior', 'ignore')
         options.add_argument('--headless')
         options.add_argument('--no-proxy-server')
         options.add_argument('--host-resolver-rules=MAP *.test 127.0.0.1')
@@ -303,6 +305,7 @@ def check_fixed(driver, url, origin, settings, site):
         again = media_sample(driver)
         driver.get(other)
         second = media_sample(driver)
+        if mode == 'group': read_frame(driver)
         for key in native:
             if key == 'gpu' and native[key] is None:
                 continue
@@ -333,6 +336,9 @@ def check_fixed(driver, url, origin, settings, site):
         wait.until(lambda d: d.find_element('id', 'runCheck').is_enabled())
         assert driver.find_element('id', 'report').is_displayed(), driver.find_element('id', 'status').text
         assert driver.find_element('id', 'source').text == target
+        assert 'UA' in driver.find_element('id', 'consistency').text
+        if target != '扩展本地环境':
+            assert '同源框架' in driver.find_element('id', 'values').text
         for field in ('canvas', 'audio', 'webgl'):
             value = driver.find_element('id', field + 'State').text
             assert value == '两次一致' or (field == 'webgl' and value == '不可用'), (target, field, value)
@@ -543,6 +549,65 @@ def check_tracking(driver, url, server):
     print('Local tab analysis, navigation stop and clearing passed', flush=True)
 
 
+def check_navigation(driver, url, server):
+    from selenium.webdriver.common.action_chains import ActionChains
+    from selenium.webdriver.support import expected_conditions as EC
+    wait = WebDriverWait(driver, 10)
+    driver.get(url + '/options.html')
+    wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
+    driver.find_element('css selector', '#personalTemplates summary').click()
+    driver.find_element('css selector', '#personalTemplates [data-template=strict]').click()
+    assert not driver.find_element('id', 'saveGroups').is_enabled()
+    driver.find_element('css selector', '#personalTemplates button.link').click()
+    assert driver.find_element('id', 'personalFrames').get_attribute('value') == 'block'
+    # A native extension-page prompt may be suppressed by Chrome headless.
+    driver.execute_script("window.confirm = msg => { window.confirmed = msg; return false; };")
+    driver.find_element('id', 'saveGroups').click()
+    assert '确认保存分组' in driver.execute_script('return window.confirmed || ""')
+    assert driver.execute_async_script('MoeUI.read().then(c => arguments[0](c.groups.personal.frames || ""))') != 'block'
+    wait.until(EC.element_to_be_clickable(('id', 'linkWarnings'))).click()
+    wait.until(lambda d: d.find_element('id', 'warnUnknown').is_enabled())
+    settings = driver.current_window_handle
+    driver.switch_to.new_window('tab')
+    site = driver.current_window_handle
+    driver.get('http://portal.test:%d/' % server.server_port)
+    driver.switch_to.window(settings)
+    state = driver.execute_async_script("""
+      const done = arguments[0], config = MoeRules.defaults();
+      config.rules = [{host:'portal.test', match:'domain', group:'personal'},
+                      {host:'assets.test', match:'domain', group:'reading'}];
+      (async () => {
+        await MoeUI.api.storage.local.set({config});
+        const tabs = await MoeUI.api.tabs.query({currentWindow:true});
+        const tabId = tabs.find(t => t.url?.startsWith('http://portal.test:')).id;
+        done(await MoeUI.api.runtime.sendMessage({type:'refresh',tabId}));
+      })().catch(e => done({error:e.message}));
+    """)
+    assert '已启用' in state.get('navigation', ''), state
+    driver.switch_to.window(site)
+    driver.execute_script("""
+      const link = document.createElement('a');
+      link.id='outside'; link.textContent='cross group';
+      link.href='http://s1.assets.test:' + location.port + '/private?value=123';
+      document.body.append(link);
+    """)
+    link = driver.find_element('id', 'outside')
+    ActionChains(driver).move_to_element(link).pause(0.8).click().perform()
+    alert = wait.until(EC.alert_is_present())
+    message = alert.text
+    alert.dismiss()
+    assert '另一个分组' in message and 'private' not in message, message
+    assert driver.current_url.startswith('http://portal.test:')
+    driver.switch_to.window(settings)
+    driver.find_element('id', 'linkWarnings').click()
+    wait.until(lambda d: d.find_element('id', 'navigationStatus').text == '已关闭')
+    driver.execute_async_script("MoeUI.api.runtime.sendMessage({type:'refresh'}).then(arguments[0])")
+    driver.switch_to.window(site)
+    link.click()
+    wait.until(lambda d: d.current_url.startswith('http://s1.assets.test:'))
+    print('Template preview, cancel, cross-group click and disable passed', flush=True)
+
+
 def read_frame(driver):
     return driver.execute_async_script("""
       const done = arguments[0], child = document.createElement('iframe');
@@ -747,4 +812,5 @@ if __name__ == '__main__':
             with TemporaryDirectory() as tmp:
                 with install(name, package, Path(tmp), grant_tracking=True) as (driver, url):
                     check_tracking(driver, url, probe)
+                    check_navigation(driver, url, probe)
         probe.shutdown()

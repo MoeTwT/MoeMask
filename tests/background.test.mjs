@@ -88,7 +88,7 @@ function setup(firefox = false) {
   };
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa, crypto, TextEncoder});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js');
+  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();

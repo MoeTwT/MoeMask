@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -9,6 +9,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   const limit = 'disable_non_proxied_udp';
   const ours = setting => setting?.levelOfControl === 'controlled_by_this_extension';
   let context;
+  let navigation = MoeNavigation.settings();
   let queue = Promise.resolve();
 
   // Serialize reconciliations so a slow, stale update cannot win a later revocation.
@@ -167,7 +168,8 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     let verified;
     const progress = {phase: '站点配置'};
     try {
-      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles']);
+      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation']);
+      navigation = MoeNavigation.settings(data.navigation);
       verified = data.verifiedProfiles;
       const config = rules.validate(data.config ?? rules.defaults());
       const next = await prepare(config, data.domainLists ?? []);
@@ -259,6 +261,15 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
       }
     }
     if (inspectOnly) return state;
+    if (navigation.enabled && hostname && MoeNavigation.group(context, hostname)) {
+      const [installed] = await api.scripting.executeScript({
+        target: {tabId: tab.id, frameIds: [0]}, world: 'ISOLATED',
+        func: MoeNavigation.install, args: [hostname],
+      }).catch(() => []);
+      state.navigation = installed?.result ? '已启用跨组链接提醒' : '链接提醒未加载，请刷新网页。';
+    } else if (cleanup) {
+      await api.tabs.sendMessage(tab.id, {type: 'clearNavigation'}, {frameId: 0}).catch(() => {});
+    }
     if (font) {
       try {
         const [result] = await api.scripting.executeScript({
@@ -385,6 +396,14 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
 
   api.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== api.runtime.id) return;
+    if (message.type === 'linkCheck' && sender.tab && sender.frameId === 0 &&
+        /^https?:\/\//.test(sender.url) && typeof message.host === 'string' && message.host.length <= 254) {
+      enqueue(async () => {
+        if (!context) await load();
+        return MoeNavigation.decision(context, navigation, new URL(sender.url).hostname, message.host);
+      }).then(reply, () => reply('unknown'));
+      return true;
+    }
     if (message.type === 'resumeFont' && sender.tab && sender.frameId === 0) {
       enqueue(async () => {
         if (!context) await respond({type: 'status'});
@@ -413,7 +432,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.config || changes.domainLists) refresh();
+    if (changes.config || changes.domainLists || changes.navigation) refresh();
     else if (changes.tracking) enqueue(() => respond({type: 'status'}));
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {

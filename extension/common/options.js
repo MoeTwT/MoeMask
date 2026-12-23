@@ -171,6 +171,7 @@
     choices($(id + 'Language'), MoeRules.languages);
     createFingerprint(id);
     createGuard(id);
+    MoeTemplates.install(id, fillGuard);
   }
   createFingerprint('rule');
   createGuard('rule');
@@ -185,6 +186,7 @@
       $(id + 'Language').value = group.language;
       fillFingerprint(id, group);
       fillGuard(id, group);
+      MoeTemplates.reset(id);
     }
     $('saveGroups').disabled = true;
   }
@@ -401,6 +403,7 @@
   $('groups').oninput = $('groups').onchange = () => { $('saveGroups').disabled = false; };
   $('groups').onsubmit = event => {
     event.preventDefault();
+    if (!MoeTemplates.confirmSave()) return;
     run(() => {
       const next = structuredClone(config);
       for (const id of groups) {

@@ -19,11 +19,57 @@ globalThis.MoeProbe = async function measure(expectedOrigin) {
     return '接口不可用';
   }
 
+  // Compare CSS media queries to the values already visible in this document.
+  // Avoid searching for exact hidden dimensions or loading any remote resources.
+  function media(query) {
+    if (typeof matchMedia !== 'function') return undefined;
+    const match = matchMedia(query);
+    if (match.media === 'not all') return undefined;
+    return match.matches ? '相符' : '不符';
+  }
+
+  // Compare only existing directly embedded documents that are readable from
+  // this top frame. Do not create an iframe, enumerate URLs or read page data.
+  function compareFrames() {
+    const differences = new Set();
+    let count = 0;
+    const end = Math.min(window.frames.length, 16);
+    for (let i = 0; i < end; ++i) {
+      try {
+        const frame = window.frames[i];
+        if (frame.location.origin !== expectedOrigin || !/^https?:$/.test(frame.location.protocol)) continue;
+        const other = frame.navigator;
+        const checks = [
+          ['UA', other.userAgent === navigator.userAgent],
+          ['平台', other.platform === navigator.platform],
+          ['语言', other.language === navigator.language],
+          ['屏幕', frame.screen.width === screen.width && frame.screen.height === screen.height],
+          ['处理器', other.hardwareConcurrency === navigator.hardwareConcurrency],
+          ['设备提示', typeof other.userAgentData === typeof navigator.userAgentData],
+        ];
+        for (const [name, same] of checks) if (!same) differences.add(name);
+        count++;
+      } catch { /* Cross-origin, sandboxed or no longer attached. */ }
+    }
+    if (!count) return '未验证';
+    return count + ' 个同源框架 · ' + (differences.size ? '差异项 ' + [...differences].join('、') : '所测项目一致');
+  }
+
   const values = {
+    frameCheck: read(compareFrames),
     ua: read(() => navigator.userAgent),
     platform: read(() => navigator.platform),
     oscpu: read(() => navigator.oscpu),
     language: read(() => navigator.languages.join(' · ')),
+    locale: read(() => Intl.DateTimeFormat().resolvedOptions().locale),
+    cssScreen: read(() => media('(device-width: ' + screen.width + 'px) and (device-height: ' + screen.height + 'px)')),
+    cssDpr: read(() => media('(resolution: ' + devicePixelRatio + 'dppx)')),
+    // Creating a test worker could trigger site CSP reporting. Inspect the
+    // exposed constructors and controller only, never register or start one.
+    worker: read(() => typeof Worker === 'function' ? '可见' : undefined),
+    sharedWorker: read(() => typeof SharedWorker === 'function' ? '可见' : undefined),
+    controller: read(() => navigator.serviceWorker ?
+      (navigator.serviceWorker.controller ? '已有服务控制页面' : '当前无服务控制页面') : undefined),
     screen: read(() => screen.width + ' × ' + screen.height),
     viewport: read(() => innerWidth + ' × ' + innerHeight),
     dpr: read(() => devicePixelRatio),

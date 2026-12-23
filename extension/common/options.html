@@ -10,7 +10,9 @@
   <script defer src="ui.js"></script>
   <script defer src="compiled.js"></script>
   <script defer src="lists.js"></script>
+  <script defer src="templates.js"></script>
   <script defer src="options.js"></script>
+  <script defer src="navigation.js"></script>
   <script defer src="list-ui.js"></script>
   <script defer src="tracking.js"></script>
   <script defer src="tracking-ui.js"></script>
@@ -150,6 +152,22 @@
         <p>配对例外只放行指定组合，含两端子域，适用于名单和上述两种限制。上方「发起网站例外」会放行该站发起的全部请求。嵌入页的发起域名可能与顶层页面不同。</p>
         <button id="saveTracking" disabled>保存拦截设置</button>
       </details>
+    </section>
+    <section class="card" id="identities">
+      <div class="row">
+        <h2>身份隔离与跳转提醒</h2>
+        <span id="navigationStatus" class="badge" role="status">检查中</span>
+      </div>
+      <p>分组会保留登录、Cookie、本地存储和已有后台线程。需要分开身份时，建议分别建立浏览器配置文件，使用独立账号和同步设置。</p>
+      <details>
+        <summary>如何分开浏览器配置文件？</summary>
+        <p>Chrome / Chromium 可从头像菜单添加新配置文件。Firefox 可在地址栏输入 about:profiles，创建并启动新配置文件。请在每份配置中单独安装扩展，按需授权网站。配置文件仍可能共用 IP 和设备特征。</p>
+        <p>Firefox 还可在工具栏弹窗中选择已打开的容器。容器可分开部分网站数据，同一浏览器配置中的扩展规则和网络出口仍共用。</p>
+      </details>
+      <label class="navChoice"><input type="checkbox" id="linkWarnings" disabled>在已授权且已分组的页面提醒跨组链接</label>
+      <label class="navChoice"><input type="checkbox" id="warnUnknown" disabled>也提醒未归组或权限不完整的目标</label>
+      <p>页面加载完成后，鼠标经过或聚焦外部链接时，扩展会在本机核对目标主机名。点击时若尚未核对，也会询问。取消可停止本次普通链接点击。设置变更后请刷新网站。</p>
+      <p>仅适用于顶层页面的常规 HTTP(S) 链接。无法覆盖地址栏、脚本导航、预加载、重定向、表单或嵌入页面，网站也可能干预。请勿依赖提醒隔离身份。</p>
     </section>
     <section class="card" id="rtc"></section>
   </main>

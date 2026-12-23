@@ -301,3 +301,17 @@ dialog::backdrop { background: #1e1b3652; }
 #tracking input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 #tracking .resourcePair { margin-top: 14px; }
 .popup #requests { margin-left: auto; padding: 1px 0; }
+
+#identities .navChoice {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  cursor: pointer;
+  margin-top: 14px;
+}
+.navChoice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.navChoice:has(:disabled) { color: var(--muted); }
+#containers label { flex: 1; min-width: 0; }
+#containers .row { margin-top: 10px; }
+#containers select { padding: 6px; }
+#navigationState { color: var(--accent); }

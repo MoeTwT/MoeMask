@@ -53,3 +53,8 @@ li + li { margin-top: 7px; }
 .coverage dl { margin: 0; }
 dd small { display: block; margin-top: 3px; }
 .environment .mismatch { color: #9a4114; }
+
+.environment p + h2 { margin-top: 20px; }
+#consistency div { align-items: start; }
+#consistency dd { max-width: 66%; }
+#consistency .mismatch dd { font-weight: 550; }

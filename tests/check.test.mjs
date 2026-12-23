@@ -156,3 +156,61 @@ test('getter failures are distinguished from unavailable APIs without exposing e
   assert.equal(report.values.cpu, '读取失败');
   assert.ok(!JSON.stringify(report).includes('Private'));
 });
+
+test('consistency review distinguishes contradictory readings, native matches, and absent evidence', () => {
+  const native = 'Mozilla/5.0 Chrome/160.0.0.0';
+  const values = {
+    ua: native, language: 'en-US · fr', locale: 'en-US-u-ca-gregory',
+    cssScreen: '相符', cssDpr: '相符',
+  };
+  const check = input => MoeCheck.consistency(input, 'Blink', native);
+  const warnings = input => check(input).filter(row => row.review).map(row => row.label);
+  assert.deepEqual(warnings(values), []);
+  assert.ok(check(values).every(row => row.message !== '未验证'));
+  assert.ok(check({}).every(row => row.message === '未验证' && !row.review));
+  assert.deepEqual(warnings({...values, ua: 'Firefox/161', uaData: '可读取'}),
+    ['UA 与浏览器内核', 'UA 与设备提示']);
+  assert.deepEqual(warnings({...values, ua: 'Chrome/158', locale: 'en-GB', cssScreen: '不符'}),
+    ['UA 主版本', '语言与 Intl', 'CSS 屏幕尺寸']);
+  assert.deepEqual(warnings({...values, language: 'zh-Hant-TW', locale: 'zh-TW'}), []);
+  assert.deepEqual(warnings({...values, locale: 'not a locale', cssDpr: '访问被拒'}), []);
+  const firefox = MoeCheck.consistency({...values, ua: 'Firefox/159'}, 'Gecko', 'Firefox/159');
+  assert.ok(firefox.every(row => !row.review && row.message !== '未验证'));
+});
+
+test('CSS queries test only reported dimensions and Worker checks never create or register anything', async () => {
+  const queries = [];
+  let calls = 0;
+  function worker() { ++calls; }
+  const probe = vm.runInNewContext('(' + MoeProbe.toString() + ')', {
+    location: {origin}, screen: {width: 1920, height: 1080}, devicePixelRatio: 1.5,
+    Worker: worker, SharedWorker: worker,
+    navigator: {serviceWorker: {controller: {scriptURL: 'private'}, register: worker}},
+    matchMedia(query) {
+      queries.push(query);
+      return {matches: query.includes('resolution')};
+    },
+  });
+  const report = clean(await probe(origin));
+  assert.deepEqual(queries, ['(device-width: 1920px) and (device-height: 1080px)', '(resolution: 1.5dppx)']);
+  assert.equal(report.values.cssScreen, '不符');
+  assert.equal(report.values.cssDpr, '相符');
+  assert.equal(report.values.worker, '可见');
+  assert.equal(report.values.sharedWorker, '可见');
+  assert.equal(report.values.controller, '已有服务控制页面');
+  assert.ok(!JSON.stringify(report).includes('private'));
+  assert.equal(calls, 0);
+});
+
+test('iframe diagnostics compare existing same-origin fields without exposing frame URLs or reading foreign documents', async () => {
+  const screen = {width: 1920, height: 1080}, navigator = {userAgent:'local', platform:'X'};
+  const frames = [
+    {location:{origin, protocol:'https:'}, navigator:{...navigator, platform:'other'}, screen},
+    {get location() { throw Error('cross-origin'); }},
+    {location:{origin:'https://other.test', protocol:'https:'}, get navigator() { throw Error(); }},
+  ];
+  const probe = vm.runInNewContext('(' + MoeProbe.toString() + ')', {location:{origin}, navigator, screen, window:{frames}});
+  const report = clean(await probe(origin));
+  assert.equal(report.values.frameCheck, '1 个同源框架 · 差异项 平台');
+  assert.ok(MoeCheck.consistency(report.values, 'Blink', '').some(item => item.review && item.label.includes('嵌入页面')));
+});
