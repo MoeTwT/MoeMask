@@ -86,13 +86,17 @@
       <p>将一批关联域名归入同一分组，包括图片、字体、视频和接口所在的独立域名。手动规则优先。规则集不会改变网络线路。</p>
       <div class="card" id="listPanel" hidden>
         <div class="columns">
-          <label>来源<select id="listSource"><option value="meta">MetaCubeX · GeoSite</option><option value="file">本地文件</option></select></label>
+          <label>来源<select id="listSource"><option value="file">本地文件</option><option value="meta">在线分类</option></select></label>
           <label>所属分组<select id="listGroup"></select></label>
         </div>
-        <label id="categoryBox">分类名<input id="category" value="bilibili" list="categories" autocomplete="off" spellcheck="false" dir="ltr"></label>
-        <datalist id="categories"><option value="bilibili"><option value="cn"><option value="geolocation-!cn"><option value="google"><option value="apple"><option value="microsoft"></datalist>
-        <label id="listFileBox" hidden>域名列表<input id="listFile" type="file" accept=".list,.txt,.yaml,.yml"></label>
+        <label id="categoryBox" hidden>分类名<input id="category" placeholder="例如 apple" list="categories" autocomplete="off" spellcheck="false" dir="ltr"></label>
+        <datalist id="categories"><option value="bilibili"><option value="google"><option value="apple"><option value="microsoft"></datalist>
+        <label id="listFileBox">域名列表<input id="listFile" type="file" accept=".list,.txt,.yaml,.yml"></label>
         <p id="listHelp"></p>
+        <details id="sourceDetails" hidden>
+          <summary>查看下载地址</summary>
+          <p id="sourceUrl" dir="ltr"></p>
+        </details>
         <div class="tools">
           <button id="previewList">加载预览</button>
           <button id="cancelList" class="link">取消</button>

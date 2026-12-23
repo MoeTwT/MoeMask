@@ -347,7 +347,16 @@ def domain_lists(driver, url, server):
     driver.find_element('id', 'saveRule').click()
     wait.until(lambda d: 'portal.test' in d.find_element('id', 'rules').text)
     driver.find_element('id', 'addList').click()
+    assert driver.find_element('id', 'listSource').get_attribute('value') == 'file'
+    assert not driver.find_element('id', 'sourceDetails').is_displayed()
+    driver.find_element('css selector', '#listSource option[value=meta]').click()
+    driver.find_element('id', 'category').send_keys('apple')
+    assert not driver.find_element('id', 'sourceUrl').is_displayed()
+    driver.find_element('css selector', '#sourceDetails summary').click()
+    wait.until(lambda d: d.find_element('id', 'sourceUrl').text.endswith('/apple.list'))
     driver.find_element('css selector', '#listSource option[value=file]').click()
+    assert not driver.find_element('id', 'sourceDetails').is_displayed()
+    assert not driver.find_element('id', 'sourceUrl').get_attribute('textContent')
     with TemporaryDirectory() as tmp:
         data = Path(tmp) / 'example.list'
         data.write_text('+.portal.test\n+.assets.test\n')

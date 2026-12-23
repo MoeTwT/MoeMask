@@ -10,9 +10,14 @@ globalThis.MoeLists = (() => {
 
   function source(category) {
     const key = category.trim().toLowerCase().replace(/\.list$/, '');
-    if (!/^[a-z0-9][a-z0-9@!_-]{0,79}$/.test(key)) throw Error('请填写 GeoSite 分类名，例如 bilibili。');
+    if (!/^[a-z0-9][a-z0-9@!_-]{0,79}$/.test(key)) throw Error('请填写有效的分类名，例如 apple。');
     return base + key + '.list';
   }
+
+  // Keep the existing storage key so refreshing a saved category replaces it.
+  const onlinePrefix = 'GeoSite · ';
+  const displayName = name => name.startsWith(onlinePrefix)
+    ? '在线分类 · ' + name.slice(onlinePrefix.length) : name;
 
   function parse(input) {
     if (typeof input !== 'string' || input.length > maxBytes || input.includes('\0')) {
@@ -42,7 +47,7 @@ globalThis.MoeLists = (() => {
           MoePublicSuffixes.has('*.' + host.slice(host.indexOf('.') + 1)))) broad.push(host);
       if (entries.size > maxEntries) throw Error('单份列表最多 20 万条。');
     }
-    if (!entries.size) throw Error('没有可用域名。请选择 GeoSite .list 或普通域名文本，不支持 MRS、DAT 和 IP 规则。');
+    if (!entries.size) throw Error('没有可用域名。请选择 .list 或普通域名文本，不支持二进制文件和 IP 规则。');
     return {text: [...entries].join('\n'), count: entries.size, broad, skipped, duplicates};
   }
 
@@ -55,7 +60,10 @@ globalThis.MoeLists = (() => {
     });
   }
 
-  function validate(items) {
+  function validate(items, previouslyValidated = []) {
+    // Only reuse text already checked in this background session. Always
+    // recheck names, quotas, groups and permissions, even on a cache hit.
+    const checked = new Set(previouslyValidated.map(item => item.text));
     if (!Array.isArray(items) || items.length > 24) throw Error('最多保存 24 份规则集。');
     let count = 0, length = 0;
     const names = new Set();
@@ -68,7 +76,7 @@ globalThis.MoeLists = (() => {
       length += item.text.length;
       count += item.text.split('\n').length;
       if (length > maxBytes || count > maxEntries) throw Error('已保存的规则集合计最多 5 MB、20 万条。');
-      if (parse(item.text).text !== item.text) throw Error('规则集格式无效，请重新加载。');
+      if (!checked.has(item.text) && parse(item.text).text !== item.text) throw Error('规则集格式无效，请重新加载。');
     }
     return items;
   }
@@ -110,5 +118,5 @@ globalThis.MoeLists = (() => {
     return {domains, exact, lookup};
   }
 
-  return Object.freeze({source, parse, permissions, validate, index, maxBytes, all});
+  return Object.freeze({source, parse, permissions, validate, index, maxBytes, all, displayName, onlinePrefix});
 })();

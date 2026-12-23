@@ -248,3 +248,30 @@ test('changing only the frame scope replaces persistent scripts in both directio
     assert.equal(!!entry.matchOriginAsFallback, frames !== 'top');
   }
 });
+
+test('cached domain lists follow grouping, manual boundaries, ordering and permission changes', async () => {
+  const {api, send} = setup();
+  const refresh = () => send('refresh', {tabId: 1});
+  api.config.rules = [];
+  const first = {name: 'GeoSite · example', group: 'reading', text: '+.example.org'};
+  const second = {name: 'other.list', group: 'personal', text: 'b.example.net'};
+  api.domainLists = [first, second];
+  const initial = await refresh();
+  assert.equal(initial.list.name, '在线分类 · example');
+  assert.equal(initial.list.group, 'reading');
+  api.domainLists = [{...first, group: 'personal'}, second];
+  assert.equal((await refresh()).list.group, 'personal');
+  api.domainLists = [second, first];
+  assert.equal((await refresh()).list.group, 'reading');
+  api.config.rules = [{host:'example.org', match:'domain', group:'native'}];
+  assert.equal((await refresh()).list, undefined);
+  api.config.rules = [];
+  assert.equal((await refresh()).list.group, 'reading');
+  api.hosts = false;
+  assert.equal((await refresh()).list, undefined);
+  api.hosts = true;
+  assert.equal((await refresh()).list.group, 'reading');
+  api.domainLists = [second, {...first, text:'https://invalid.test/'}];
+  assert.ok((await refresh()).error);
+  assert.equal(api.installed.length, 0);
+});

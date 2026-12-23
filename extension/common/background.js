@@ -64,7 +64,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'li
     try {
       const items = [];
       if (domainLists.length) {
-        for (const item of MoeLists.validate(domainLists)) {
+        for (const item of MoeLists.validate(domainLists, context?.lists?.items)) {
           if (await api.permissions.contains({origins: MoeLists.permissions(item)})) {
             items.push(item);
             granted.push(true);
@@ -74,7 +74,13 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'li
         // Avoid registering or re-indexing an unchanged large set twice.
         snapshot = JSON.stringify([config, granted, items]);
         if (!error && context?.snapshot === snapshot && !context.error) return;
-        lists = {...MoeLists.index(config.rules, items), items};
+        // The lookup tables contain list positions, independent of profiles.
+        // Reuse them only when the manual boundaries and ordered text match.
+        const previous = context?.lists;
+        const boundaries = JSON.stringify(config.rules.map(({host, match}) => [host, match]));
+        const reusable = previous?.boundaries === boundaries && previous.items.length === items.length
+          && items.every((item, i) => item.text === previous.items[i].text);
+        lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
       }
       const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);
       plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, lists);
@@ -144,7 +150,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'li
       const choice = rules.resolve(config, hostname, fallback);
       if (choice.rule && choice.group !== 'native') {
         const fromList = choice.rule === fallback;
-        if (fromList) state.list = {group: item.group, name: item.name, host: hostname};
+        if (fromList) state.list = {group: item.group, name: MoeLists.displayName(item.name), host: hostname};
         const index = fromList ? config.rules.length + listIndex : config.rules.indexOf(choice.rule);
         if (granted[index]) {
           font = choice.font;

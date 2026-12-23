@@ -2,7 +2,7 @@
 
 (() => {
   const {api, $, read, node} = MoeUI;
-  const {source, parse, validate, permissions, all, maxBytes} = MoeLists;
+  const {source, parse, validate, permissions, all, maxBytes, displayName, onlinePrefix} = MoeLists;
   let items = [], preview, busy = false;
 
   function status(message, error = false) {
@@ -35,13 +35,25 @@
     $('listSample').textContent = '';
   }
 
+  function updateAddress() {
+    if (!$('sourceDetails').open || $('listSource').value !== 'meta') {
+      $('sourceUrl').textContent = '';
+      return;
+    }
+    try { $('sourceUrl').textContent = source($('category').value); }
+    catch (error) { $('sourceUrl').textContent = error.message; }
+  }
+
   function showSource() {
     reset();
     const meta = $('listSource').value === 'meta';
+    $('sourceDetails').hidden = !meta;
+    $('sourceDetails').open = false;
+    updateAddress();
     $('categoryBox').hidden = !meta;
     $('listFileBox').hidden = meta;
     $('listHelp').textContent = meta ?
-      '输入 bilibili、cn 或其他 GeoSite 分类名。点击后从 raw.githubusercontent.com 加载 .list，GitHub 可以看到请求。仅手动更新。' :
+      '点击「加载预览」时从 raw.githubusercontent.com 下载 .list，GitHub 可看到分类名和连接来源。仅手动更新。' :
       '支持 .list、纯文本和简单 YAML 域名列表，最大 5 MB。+.example.org 包含根域及子域，普通域名只匹配自身。';
   }
 
@@ -59,7 +71,7 @@
     const result = parse(text);
     preview = {name, text: result.text};
     const replace = items.some(item => item.name === name);
-    $('listSummary').textContent = name + ' · ' + result.count.toLocaleString() + ' 条 · 跳过 ' +
+    $('listSummary').textContent = displayName(name) + ' · ' + result.count.toLocaleString() + ' 条 · 跳过 ' +
       result.skipped + ' 条 · 重复 ' + result.duplicates + ' 条' + (replace ? ' · 将替换同名规则集' : '');
     const scope = permissions(preview) === all ?
       '超过 80 条，需要授权所有 HTTP 和 HTTPS 网站。仅对匹配目标应用规则。' :
@@ -82,13 +94,13 @@
       const url = source($('category').value);
       const granted = await api.permissions.request({origins: ['https://raw.githubusercontent.com/*']});
       if (!granted) throw Error('没有下载权限，可改用本地文件。');
-      status('正在下载 GeoSite 域名列表…');
+      status('正在下载域名列表…');
       let response;
       try {
         response = await fetch(url, {credentials: 'omit', redirect: 'error', cache: 'no-store',
           referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000)});
       } catch {
-        throw Error('无法连接到 GitHub。可下载 GeoSite .list 文件后选择「本地文件」导入。');
+        throw Error('无法连接到 GitHub。可下载 .list 文件后选择「本地文件」导入。');
       }
       if (!response.ok) throw Error('下载失败（HTTP ' + response.status + '），请检查分类名或使用本地文件。');
       const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', {fatal: true});
@@ -103,7 +115,7 @@
         }
         text += decoder.decode(value, {stream: true});
       }
-      showPreview('GeoSite · ' + url.split('/').pop().slice(0, -5), text + decoder.decode());
+      showPreview(onlinePrefix + url.split('/').pop().slice(0, -5), text + decoder.decode());
     }
     status('请核对列表和分组，再授权应用。');
   }
@@ -148,21 +160,21 @@
       const granted = await api.permissions.contains({origins: permissions(item)});
       const row = node('div', '', 'entry card');
       const label = node('div');
-      label.append(node('strong', item.name), node('p', groups[item.group].name + ' · ' +
+      label.append(node('strong', displayName(item.name)), node('p', groups[item.group].name + ' · ' +
         item.text.split('\n').length.toLocaleString() + ' 条' + (granted ? '' : ' · 授权不完整，已暂停')));
       const tools = node('div', '', 'tools');
       tools.append(button('查看 / 改组', () => {
         reset();
         $('listPanel').hidden = false;
         $('listGroup').value = item.group;
-        $('listSource').value = item.name.startsWith('GeoSite · ') ? 'meta' : 'file';
-        if ($('listSource').value === 'meta') $('category').value = item.name.slice('GeoSite · '.length);
+        $('listSource').value = item.name.startsWith(onlinePrefix) ? 'meta' : 'file';
+        if ($('listSource').value === 'meta') $('category').value = item.name.slice(onlinePrefix.length);
         showSource();
         showPreview(item.name, item.text);
         status('当前为已保存的内容。重新加载预览可更新列表。');
         $('listPanel').scrollIntoView({block: 'nearest'});
       }), button('删除', () => {
-        if (confirm('删除规则集「' + item.name + '」？浏览器授权将保留。')) {
+        if (confirm('删除规则集「' + displayName(item.name) + '」？浏览器授权将保留。')) {
           return commit(items.filter(other => other !== item));
         }
       }));
@@ -172,13 +184,18 @@
   }
 
   $('addList').onclick = () => {
-    reset();
+    $('listSource').value = 'file';
+    $('listFile').value = '';
+    $('category').value = '';
+    showSource();
     $('listPanel').hidden = false;
     status('');
   };
   $('cancelList').onclick = () => { reset(); $('listPanel').hidden = true; status(''); };
   $('listSource').onchange = showSource;
-  $('category').oninput = $('listFile').onchange = reset;
+  $('sourceDetails').ontoggle = updateAddress;
+  $('category').oninput = () => { reset(); updateAddress(); };
+  $('listFile').onchange = reset;
   $('previewList').onclick = () => run(load);
   $('applyList').onclick = () => run(apply);
   $('listFilter').oninput = sample;
