@@ -78,7 +78,7 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
@@ -120,9 +120,55 @@ jobs:
                       raise SystemExit('Signed CRX version mismatch')
               pathlib.Path(stem + '.crx').write_bytes(crx)
           PY
-      - name: Add signed package checksum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare Mozilla signing client and verified Firefox bundle
         working-directory: bundles
-        run: sha256sum MoeMask-chrome-*.crx >> SHA256SUMS
+        run: |
+          npm install --prefix "$RUNNER_TEMP/amo" --ignore-scripts --no-fund --no-audit web-ext@10.10.0
+          unzip -q "MoeMask-firefox-$VERSION.zip" -d "$RUNNER_TEMP/firefox"
+      - name: Request unlisted signing from Mozilla
+        working-directory: bundles
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [[ -z "$WEB_EXT_API_KEY" || -z "$WEB_EXT_API_SECRET" ]]; then
+            echo "::error::Configure AMO_JWT_ISSUER and AMO_JWT_SECRET for unlisted signing."
+            exit 1
+          fi
+          "$RUNNER_TEMP/amo/node_modules/.bin/web-ext" sign --channel unlisted \
+            --source-dir "$RUNNER_TEMP/firefox" --artifacts-dir "$RUNNER_TEMP/signed" \
+            --timeout 300000 --approval-timeout 900000
+      - name: Check Mozilla signature files, extension ID, version and all bundled resources
+        working-directory: bundles
+        run: |
+          python3 -I - <<'PY'
+          import json, os, pathlib, zipfile
+          version = os.environ['VERSION']
+          stem = f'MoeMask-firefox-{version}'
+          signed, = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'signed').glob('*.xpi')
+          with zipfile.ZipFile(stem + '.zip') as source, zipfile.ZipFile(signed) as packed:
+              manifest = json.loads(packed.read('manifest.json'))
+              if (manifest['version'] != version or
+                      manifest['browser_specific_settings']['gecko']['id'] != 'moemask@moetwt.github.io'):
+                  raise SystemExit('Unexpected Firefox add-on ID or version')
+              names = [n for n in packed.namelist() if not n.endswith('/')]
+              if len(names) != len(set(names)) or not any(n.upper().startswith('META-INF/') and
+                      n.lower().endswith(('.rsa', '.sig')) for n in names):
+                  raise SystemExit('Invalid or unsigned XPI')
+              if {n for n in names if not n.upper().startswith('META-INF/')} != set(source.namelist()):
+                  raise SystemExit('Unexpected XPI resources')
+              for name in source.namelist():
+                  if packed.read(name) != source.read(name):
+                      raise SystemExit('The signed Firefox bundle differs from the verified source')
+          pathlib.Path(stem + '.xpi').write_bytes(signed.read_bytes())
+          PY
+      - name: Add signed package checksums
+        working-directory: bundles
+        run: sha256sum MoeMask-chrome-*.crx MoeMask-firefox-*.xpi >> SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: signed-bundles
@@ -208,9 +254,9 @@ jobs:
           else
             gh release create "$tag" --draft --verify-tag --generate-notes \
               --title "MoeMask $tag" --target "$TARGET" \
-              --notes "Signed Chrome CRX and unsigned developer ZIPs for Chrome and Firefox. No store submission."
+              --notes "Signed Chrome CRX, Mozilla-signed unlisted Firefox XPI, and developer ZIPs. No public store listing."
           fi
-          gh release upload "$tag" --clobber "MoeMask-chrome-$VERSION.crx" \
+          gh release upload "$tag" --clobber "MoeMask-chrome-$VERSION.crx" "MoeMask-firefox-$VERSION.xpi" \
             "MoeMask-chrome-$VERSION.zip" "MoeMask-firefox-$VERSION.zip" SHA256SUMS
           [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" == "$TARGET" ]]
           gh release edit "$tag" --draft=false --latest

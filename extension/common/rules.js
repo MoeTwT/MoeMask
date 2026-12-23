@@ -125,7 +125,7 @@
   function scope(rule) {
     const host = normalizeHost(rule.host);
     const match = rule.match;
-    if (match === 'subdomains') {
+    if (match === 'subdomains' || match === 'domain') {
       if (ipv4.test(host)) throw new Error('IP 地址只能精确匹配。');
       const list = globalThis.MoePublicSuffixes;
       if (!list) throw new Error('公共后缀列表未加载，无法添加子域规则。');
@@ -182,8 +182,8 @@
     const rules = Array.from(config.rules, rule => {
       fields(rule, ['host', 'match', 'group', ...preferenceKeys]);
       const {host, match} = scope(rule);
-      const key = match + ':' + host;
-      if (seen.has(key)) throw new Error('同一主机的匹配方式重复。');
+      const key = (match === 'exact' ? 'exact' : 'tree') + ':' + host;
+      if (seen.has(key)) throw new Error('此主机已有相同或重叠的范围，请编辑已有规则。');
       seen.add(key);
       const {group} = rule;
       if (group !== 'native' && !ids.includes(group)) throw new Error('未知的站点分组。');
@@ -194,7 +194,7 @@
   }
 
   // Only use validated configs. Unrepresentable browser hosts keep native settings.
-  function resolve(config, input) {
+  function resolve(config, input, fallback = null) {
     const native = {group: 'native', rule: null, ...nativeValues};
     let host;
     try {
@@ -209,9 +209,10 @@
         rule = candidate;
         break;
       }
-      if (host.endsWith('.' + candidate.host)
+      if ((host.endsWith('.' + candidate.host) || (candidate.match === 'domain' && host === candidate.host))
         && (!rule || candidate.host.length > rule.host.length)) rule = candidate;
     }
+    rule ??= fallback;
     if (!rule || rule.group === 'native') return {...native, rule};
     const {group} = rule;
     const result = {group, rule};
@@ -221,7 +222,7 @@
 
   function patterns(rule) {
     const {host, match} = scope(rule);
-    // Browser wildcard permissions also cover the apex. resolve() excludes it.
+    // Browser wildcard permissions also cover the apex, even for children-only rules.
     const target = (match === 'exact' ? '' : '*.') + host + '/*';
     return ['http://' + target, 'https://' + target];
   }

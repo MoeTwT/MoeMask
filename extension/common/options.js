@@ -258,6 +258,10 @@
     }
   }
 
+  for (const change of [api.permissions.onAdded, api.permissions.onRemoved]) {
+    change.addListener(() => run(showPermissions));
+  }
+
   async function refresh(message) {
     const state = await sync('refresh');
     await Promise.all([showRules(), showPermissions()]);
@@ -319,6 +323,7 @@
       previewGuard('rule');
     }
     $('scopeHint').textContent = native ? '保持原生设置，无需新增权限。' :
+      $('ruleMatch').value === 'domain' ? '匹配输入的域名和所有层级的子域。其他根域名请用规则集关联。' :
       subdomains ? '规则仅匹配子域。浏览器授予的网站访问权限还包含根域。' :
       '保存时会申请此主机的 HTTP 和 HTTPS 访问权限。';
   }

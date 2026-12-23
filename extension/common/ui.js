@@ -49,7 +49,8 @@ globalThis.MoeUI = (() => {
   }
 
   function ruleName(rule) {
-    return (rule.match === 'exact' ? '' : '*.') + rule.host;
+    return rule.match === 'domain' ? rule.host + ' 及所有子域' :
+      (rule.match === 'exact' ? '' : '*.') + rule.host;
   }
 
   const fingerprintLabels = {

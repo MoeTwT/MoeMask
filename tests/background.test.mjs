@@ -45,7 +45,7 @@ function setup(firefox = false) {
       id: 'test', onMessage: event(), onInstalled: event(), onStartup: event(),
       getBrowserInfo: firefox ? () => {} : undefined,
     },
-    storage: {local: {get: async () => ({config: api.config})}, onChanged: event()},
+    storage: {local: {get: async () => ({config: api.config, domainLists: api.domainLists})}, onChanged: event()},
     permissions: {
       onAdded: event(), onRemoved: event(),
       contains: async ({origins}) => origins ? origins.length === 2 && api.hosts : api.privacyGranted,
@@ -81,7 +81,7 @@ function setup(firefox = false) {
   };
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'hints.js', 'isolation.js', 'profiles.js');
+  if (firefox) load('psl.js', 'rules.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();
@@ -137,7 +137,7 @@ test('language matching is anchored, honors native exceptions, and handles delet
 test('DNR failure removes stale preferences and reports failure', async () => {
   const {api, send} = setup();
   await send('refresh');
-  assert.equal(api.installed.length, 1);
+  assert.equal(api.installed.length, 2);
   api.reject = true;
   api.config.groups.reading.language = 'ja-JP';
   const status = await send('refresh', {tabId: 1});

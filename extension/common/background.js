@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hints.js', 'isolation.js', 'profiles.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -26,10 +26,15 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
     const wanted = new Map(scripts.map(script => [script.id, script]));
     const obsolete = [];
     const same = (a = [], b = []) => a.length === b.length && a.every((v, i) => v === b[i]);
+    function samePatterns(a = [], b = []) {
+      if (a.length !== b.length) return false;
+      const expected = new Set(b);
+      return a.every(pattern => expected.has(pattern));
+    }
     for (const old of current) {
       const next = wanted.get(old.id);
-      if (next && same(old.js, next.js) && same(old.matches, next.matches)
-          && same(old.excludeMatches, next.excludeMatches)
+      if (next && same(old.js, next.js) && samePatterns(old.matches, next.matches)
+          && samePatterns(old.excludeMatches, next.excludeMatches)
           && old.world === next.world && old.runAt === next.runAt && Boolean(old.allFrames) === next.allFrames
           && Boolean(old.matchOriginAsFallback) === Boolean(next.matchOriginAsFallback)) {
         wanted.delete(old.id);
@@ -42,7 +47,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
   }
 
   async function load() {
-    const {config: saved} = await api.storage.local.get('config');
+    const {config: saved, domainLists = []} = await api.storage.local.get(['config', 'domainLists']);
     let config;
     let error;
     try {
@@ -53,11 +58,26 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
     }
     const granted = await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
+    let lists = null, snapshot;
     let plan = {active: []};
     let phase = '页面指纹';
     try {
-      const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local);
-      plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds);
+      const items = [];
+      if (domainLists.length) {
+        for (const item of MoeLists.validate(domainLists)) {
+          if (await api.permissions.contains({origins: MoeLists.permissions(item)})) {
+            items.push(item);
+            granted.push(true);
+          }
+        }
+        // A storage notification and the UI refresh often arrive together.
+        // Avoid registering or re-indexing an unchanged large set twice.
+        snapshot = JSON.stringify([config, granted, items]);
+        if (!error && context?.snapshot === snapshot && !context.error) return;
+        lists = {...MoeLists.index(config.rules, items), items};
+      }
+      const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);
+      plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, lists);
       await syncScripts(plan.scripts);
       phase = 'UA、语言及隐私请求规则';
       const current = await dnr.getDynamicRules();
@@ -76,7 +96,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
         error = '旧规则可能仍在生效，请停用扩展后重试。';
       }
     }
-    context = {config, granted, error, active: plan.active};
+    context = {config, granted, lists, snapshot, error, active: plan.active};
   }
 
   // Executed in the top frame's isolated world. Never send the ruleset to the page.
@@ -118,9 +138,14 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
     let hostname;
     if (/^https?:\/\//.test(tab.url ?? '')) {
       hostname = new URL(tab.url).hostname;
-      const choice = rules.resolve(config, hostname);
+      const listIndex = context.lists?.lookup(hostname.replace(/\.$/, ''));
+      const item = context.lists?.items[listIndex];
+      const fallback = item ? {group: item.group, match: 'list', host: hostname} : null;
+      const choice = rules.resolve(config, hostname, fallback);
       if (choice.rule && choice.group !== 'native') {
-        const index = config.rules.indexOf(choice.rule);
+        const fromList = choice.rule === fallback;
+        if (fromList) state.list = {group: item.group, name: item.name, host: hostname};
+        const index = fromList ? config.rules.length + listIndex : config.rules.indexOf(choice.rule);
         if (granted[index]) {
           font = choice.font;
           state.fingerprintReady = Boolean(context.active[index] && !error);
@@ -244,7 +269,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'hi
   api.permissions.onAdded.addListener(refresh);
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.config) refresh();
+    if (area === 'local' && (changes.config || changes.domainLists)) refresh();
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {
     if (change.status !== 'complete' || !/^https?:\/\//.test(tab.url ?? '')) return;

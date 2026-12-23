@@ -197,3 +197,19 @@ dialog::backdrop { background: #1e1b3652; }
   .top svg { display: none; }
   .top .bar { height: auto; flex-wrap: wrap; padding-block: 10px; }
 }
+
+#sets .card, #sets .tools, #listPreview, #listFilter { margin-top: 14px; }
+#sets .entry .tools { margin-top: 0; flex-wrap: wrap; }
+#listPreview { border-top: 1px solid var(--line); padding-top: 16px; }
+#listSample {
+  background: var(--paper);
+  font-size: 13px;
+  padding: 12px;
+  border-radius: 10px;
+  max-height: 150px;
+  overflow: auto;
+}
+#listStatus { color: var(--accent); }
+#listStatus.error { color: #a53947; }
+#listRows strong { overflow-wrap: anywhere; }
+#listRows .entry { flex-wrap: wrap; }

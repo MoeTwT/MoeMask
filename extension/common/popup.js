@@ -57,15 +57,17 @@
     const state = await sync(type, tabId);
     if (!host) return;
     config = await read();
-    choice = MoeRules.resolve(config, host);
+    const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
+    choice = MoeRules.resolve(config, host, source && {group: source.group, match: 'list', host});
     const {rule, font, language} = choice;
-    const permitted = await hasPermission(rule);
+    const permitted = rule?.match === 'list' || await hasPermission(rule);
     const exact = rule?.match === 'exact';
     $('sitePanel').hidden = false;
     $('siteState').textContent = !permitted ? '待授权' : choice.group === 'native' ?
       '原生' : state.error ? '需检查' : '已授权';
     $('ruleHint').textContent = !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
-      (exact ? '精确匹配' : '子域匹配') + ' · ' + ruleName(rule);
+      rule.match === 'list' ? '规则集 · ' + source.name :
+      (exact ? '精确匹配' : '域名匹配') + ' · ' + ruleName(rule);
     for (const button of document.querySelectorAll('[data-group]')) {
       const key = button.dataset.group;
       if (key !== 'native') button.textContent = config.groups[key].name;

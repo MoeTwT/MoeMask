@@ -2,24 +2,39 @@
 
 为网站或分组固定浏览器标识、操作系统、屏幕、时区、硬件参数、字体和请求语言。可按网站或分组固定 Canvas、WebGL 和离线音频的部分读数，在本地检测网站能看到的结果。配置保存在本机，WebRTC 由浏览器配置文件统一管理。
 
-**桌面测试版** · Chrome 120+ / Firefox 140+ · 不需要账号，无遥测，无远程规则下载。
+**桌面测试版** · Chrome 120+ / Firefox 140+ · 无需账号，无遥测。支持手动加载域名规则集。
 
 ## 安装
 
-使用对应浏览器的 ZIP。可从 [最新版本](https://github.com/MoeTwT/MoeMask/releases/latest) 或成功的 [Actions](https://github.com/MoeTwT/MoeMask/actions) 运行中获取，也可在仓库根目录执行 `python3 scripts/package.py` 生成到 `dist/`（需要 Python 3.12 和 Node.js 24）。若下载的是 Actions 产物，先解压外层压缩包。
+Firefox 可直接安装签名 XPI，Chrome 可使用解压后的 ZIP。可从 [最新版本](https://github.com/MoeTwT/MoeMask/releases/latest) 或成功的 [Actions](https://github.com/MoeTwT/MoeMask/actions) 运行中获取，也可在仓库根目录执行 `python3 scripts/package.py` 生成到 `dist/`（需要 Python 3.12 和 Node.js 24）。若下载的是 Actions 产物，先解压外层压缩包。
 
 - **Chrome** 解压 `MoeMask-chrome-<版本>.zip` 到一个保留的位置，打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选中直接包含 `manifest.json` 的文件夹。另提供项目密钥签名的 CRX，能否直接安装取决于平台与浏览器策略。
-- **Firefox** 打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `MoeMask-firefox-<版本>.zip`，也可以选择解压后的 `manifest.json`。**退出 Firefox 后需重新载入**，建议先导出配置。标准版永久安装需要 Mozilla 签名。
+- **Firefox** 下载由 Mozilla 非公开签名的 `MoeMask-firefox-<版本>.xpi`，在附加组件管理器的齿轮菜单选择「从文件安装附加组件」。开发测试可打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `MoeMask-firefox-<版本>.zip`，也可以选择解压后的 `manifest.json`。**临时加载的 ZIP 在退出 Firefox 后需重新载入**，切换安装方式前建议导出设置。
 
 ## 两分钟上手
 
 1. 打开普通网页，点击工具栏里的猫耳面具。选择「日常」或「阅读」，按浏览器提示授予当前主机访问权限。未配置网站保留原有设置。
 2. 打开设置，展开分组的「指纹偏好」，选择需要固定的参数，保存分组。在站点规则中可以逐项选择「跟随分组」、单独的值或原生值。例如把「阅读」设为 8 线程，再单独为一个网站选择 4 线程。**保存、改组、撤销授权或恢复原生后，请刷新已打开的网页。**
 3. 展开「防止指纹读取」，点击「按网站固定」或「按分组固定」开启三项媒体保护。需要禁用这些接口时，再使用「一键严格保护」。保存后刷新网站，从弹窗查看当前规则。若某个站点无法登录或播放视频，可单独为它恢复所需功能。
-4. 精确主机优先于子域规则，子域按最长匹配选择。比如为 `example.org` 添加子域规则，再把 `login.example.org` 单独设为「原生」，登录页就不套用分组。子域规则不包含根域，但浏览器的通配授权会覆盖根域。
+4. 在站点规则中选择「此域名及所有子域」，例如 `example.org` 将覆盖自身、`www.example.org` 和 `a.b.example.org`。旧的「仅此主机」和「仅子域」范围不变。可额外将 `login.example.org` 精确设为「原生」。手动通配规则不接受公共后缀或共享托管根域。
 5. 在 WebRTC 区域可限制非代理 UDP，Firefox 另可关闭网页对等连接。改变设置可能影响会议或通话，选择「浏览器管理」可撤销扩展的设置。该选项作用于整个浏览器配置文件。
 
 可以导入[示例配置](docs/example-v1.json)试用。导入会覆盖现有分组和规则，建议先导出备份。导入不会自动授予权限。授权单独管理，删除规则后仍可在设置中撤回。
+
+## 域名规则集
+
+网站的字体、视频和 API 可能来自独立域名。例如 `s1.hdslb.com` 属于 `hdslb.com`，无法用 `bilibili.com` 的子域规则覆盖。
+
+1. 打开「设置 → 域名规则集 → 添加规则集」，选择目标分组。
+2. 选择 [MetaCubeX GeoSite](https://github.com/MetaCubeX/meta-rules-dat/tree/meta/geo/geosite) 并输入分类名，例如 [bilibili](https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/bilibili.list)、`cn` 或 `geolocation-!cn`。也可选择本地文件。
+3. 点击「加载预览」，搜索域名，核对跳过的条数、覆盖范围和权限。点击「授权并应用」，等待完成并刷新网页。需要更新时点击「查看 / 改组」重新加载预览。删除列表不会主动撤回网站权限。
+
+规则集仅用于选择隐私偏好，不切换代理，不阻止第三方资源。授权范围内，UA 和请求语言按**目标域名**应用到导航及字体、图片、脚本、接口等资源请求。子框架导航仍受嵌入页面设置控制。浏览器还可能要求发起方权限。已缓存的文件不一定产生新请求，测试时可禁用缓存后重新加载，检查实际请求头。
+
+- 手动规则优先。各层先匹配精确主机，再选最长域名后缀。规则集相同范围冲突时，最后应用的优先。弹窗会显示命中的规则集。缺少部分授权时整份列表暂停。
+- 支持 GeoSite 文本 `.list`、简单的 YAML 域名列表、`DOMAIN` 和 `DOMAIN-SUFFIX`。普通主机只匹配自身，`+.example.org` 包括自身及所有子域。跳过不支持的条目。不能直接加载二进制 MRS、DAT、IP 或代理配置。
+- 手动下载会请求 `raw.githubusercontent.com` 网站权限，GitHub 可看到请求的分类与网络来源。扩展不自动更新列表。列表快照单独保存在本机，不包含在普通设置导出中。最多 24 份，合计 5 MB、20 万条。超过 80 条的单份列表需授权所有 HTTP 和 HTTPS 网站，公共后缀会覆盖其下各站点。只加载你信任的列表。
+- 大型列表会增加处理开销，在 Chrome 中可能需要一分钟或更久。浏览器也会限制请求规则数量和正则表达式大小。若应用失败，请尝试更小的分类。
 
 ## 本地指纹检测
 
@@ -66,11 +81,11 @@ MoeMask 不上传或持久保存检测结果。检测不读取网页原有画布
 
 | 偏好 | 已覆盖 | 仍可能暴露或保持原生 |
 | --- | --- | --- |
-| UA 和系统 | Chrome 158 或 Firefox 161，搭配 Windows、macOS、Linux。修改页面导航 User-Agent 和 navigator 的主要标识 | 浏览器内核、子资源的普通 UA、已有后台线程、未保护的子页面 |
+| UA 和系统 | Chrome 158 或 Firefox 161，搭配 Windows、macOS、Linux。修改匹配目标的 User-Agent 和 navigator 的主要标识 | 浏览器内核、未授权的资源请求、已有后台线程、未保护的子页面 |
 | 屏幕分辨率 | 10 种尺寸，修改 screen 的宽高与可用宽高 | 窗口、视口、CSS 媒体查询、DPR |
 | 显示时区 | 16 个选项，覆盖默认 Intl.DateTimeFormat、Date 常用本地读取和格式化、时差及夏令时 | 显式时区、时间戳和 UTC 不变。本地日期解析、按年月日构造和本地 setter 仍用原时区，日历页面可能出现偏差 |
 | 硬件参数 | 逻辑处理器数、设备内存、最大触控点数 | 仅覆盖浏览器已有接口。Firefox 通常没有 deviceMemory。GPU、实际性能和触控能力不变 |
-| 字体和语言 | 顶层正文样式和页面导航 Accept-Language | 已安装字体、JavaScript 语言、网站账号偏好 |
+| 字体和语言 | 顶层正文样式和匹配请求的 Accept-Language | 已安装字体、JavaScript 语言、网站账号偏好 |
 
 这些修改可被页面检测到，少见组合可能更容易被识别。需要避免兼容问题时，优先使用原生值。默认只在普通 HTTP 与 HTTPS 顶层网页应用指纹脚本。浏览器受限页面、缓存恢复和站点自身脚本可能影响结果。
 
@@ -81,7 +96,7 @@ MoeMask 不上传或持久保存检测结果。检测不读取网页原有画布
 | storage | 本地保存配置。导出文件含域名，分享前请检查 |
 | activeTab | 打开弹窗时识别当前网站 |
 | scripting | 为已授权的页面预注册随包的指纹脚本，应用和撤销字体样式 |
-| declarativeNetRequestWithHostAccess | 为已授权的请求设置导航语言和 UA、限制设备提示并追加文档安全策略 |
+| declarativeNetRequestWithHostAccess | 为已授权的请求设置语言和 UA、限制设备提示并追加文档安全策略 |
 | HTTP / HTTPS 主机访问（按需） | 对选定主机或子域持续应用规则，覆盖所有端口 |
 | privacy（按需） | 读取、设置及恢复 WebRTC 策略 |
 

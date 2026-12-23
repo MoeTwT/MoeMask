@@ -8,7 +8,9 @@
   <script defer src="psl.js"></script>
   <script defer src="rules.js"></script>
   <script defer src="ui.js"></script>
+  <script defer src="lists.js"></script>
   <script defer src="options.js"></script>
+  <script defer src="list-ui.js"></script>
 </head>
 <body class="options">
   <header class="top">
@@ -75,6 +77,36 @@
         <div id="permissions"></div>
       </details>
     </section>
+    <section id="sets">
+      <div class="row">
+        <h2>域名规则集 <span id="listCount" class="badge">0</span></h2>
+        <button id="addList">添加规则集</button>
+      </div>
+      <p>将一批关联域名归入同一分组，包括图片、字体、视频和接口所在的独立域名。手动规则优先。规则集不会改变网络线路。</p>
+      <div class="card" id="listPanel" hidden>
+        <div class="columns">
+          <label>来源<select id="listSource"><option value="meta">MetaCubeX · GeoSite</option><option value="file">本地文件</option></select></label>
+          <label>所属分组<select id="listGroup"></select></label>
+        </div>
+        <label id="categoryBox">分类名<input id="category" value="bilibili" list="categories" autocomplete="off" spellcheck="false" dir="ltr"></label>
+        <datalist id="categories"><option value="bilibili"><option value="cn"><option value="geolocation-!cn"><option value="google"><option value="apple"><option value="microsoft"></datalist>
+        <label id="listFileBox" hidden>域名列表<input id="listFile" type="file" accept=".list,.txt,.yaml,.yml"></label>
+        <p id="listHelp"></p>
+        <div class="tools">
+          <button id="previewList">加载预览</button>
+          <button id="cancelList" class="link">取消</button>
+        </div>
+        <div id="listPreview" hidden>
+          <strong id="listSummary"></strong>
+          <p id="listScope"></p>
+          <input id="listFilter" placeholder="查找列表中的域名" aria-label="查找列表中的域名" autocomplete="off">
+          <pre id="listSample" dir="ltr"></pre>
+          <button class="primary" id="applyList">授权并应用</button>
+        </div>
+      </div>
+      <p id="listStatus" role="status"></p>
+      <div id="listRows"></div>
+    </section>
     <section class="card" id="rtc"></section>
   </main>
   <dialog id="editor" aria-labelledby="editorTitle">
@@ -85,7 +117,7 @@
       </div>
       <label>主机名<input id="ruleHost" required placeholder="example.com" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="columns">
-        <label>适用范围<select id="ruleMatch"><option value="exact">仅此主机</option><option value="subdomains">仅子域</option></select></label>
+        <label>适用范围<select id="ruleMatch"><option value="exact">仅此主机</option><option value="domain">此域名及所有子域</option><option value="subdomains">仅子域</option></select></label>
         <label>所属分组<select id="ruleGroup"></select></label>
       </div>
       <p id="scopeHint"></p>

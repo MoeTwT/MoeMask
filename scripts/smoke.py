@@ -16,6 +16,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 class Probe(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/asset':
+            self.server.asset = self.headers.get('User-Agent'), self.headers.get('Accept-Language')
         if self.path == '/':
             self.server.language = self.headers.get('Accept-Language')
             self.server.ua = self.headers.get('User-Agent')
@@ -76,12 +78,15 @@ def install(browser, package, folder, *, grant_test_site=False):
             manifest['permissions'].append('privacy')
             manifest.pop('optional_permissions')
             manifest['host_permissions'] = [scheme + '://' + host + '/*'
-                                            for scheme in ('http', 'https') for host in ('127.0.0.1', 'localhost')]
+                                            for scheme in ('http', 'https')
+                                            for host in ('127.0.0.1', 'localhost', '*.portal.test', '*.assets.test')]
             (folder / 'manifest.json').write_text(json.dumps(manifest))
         options = webdriver.ChromeOptions()
         options.enable_webextensions = True
         options.enable_bidi = True
         options.add_argument('--headless')
+        options.add_argument('--no-proxy-server')
+        options.add_argument('--host-resolver-rules=MAP *.test 127.0.0.1')
         if os.getenv('CHROME_BIN'):
             options.binary_location = os.environ['CHROME_BIN']
         driver = webdriver.Chrome(options=options)
@@ -90,6 +95,9 @@ def install(browser, package, folder, *, grant_test_site=False):
         gecko_id = manifest['browser_specific_settings']['gecko']['id']
         options = webdriver.FirefoxOptions()
         options.add_argument('-headless')
+        options.set_preference('network.dns.localDomains', 'portal.test,a.b.portal.test,s1.assets.test')
+        options.set_preference('network.proxy.type', 0)
+        options.set_preference('dom.security.https_first', False)
         if os.getenv('FIREFOX_BIN'):
             options.binary_location = os.environ['FIREFOX_BIN']
         options.set_preference('extensions.webextensions.uuids', json.dumps({gecko_id: uuid}))
@@ -244,6 +252,50 @@ def check_fixed(driver, url, origin, settings, site):
     print('On-demand local and site measurements passed', flush=True)
 
 
+def domain_lists(driver, url, server):
+    wait = WebDriverWait(driver, 15)
+    driver.get(url + '/options.html')
+    wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
+    state = driver.execute_async_script("""
+      const done = arguments[0], config = MoeRules.defaults();
+      Object.assign(config.groups.personal, {ua:'firefox', os:'windows', language:'ja-JP', cpu:'4'});
+      MoeUI.api.storage.local.set({config}).then(() =>
+        MoeUI.api.runtime.sendMessage({type:'refresh'})).then(done);
+    """)
+    assert not state.get('error'), state
+    driver.refresh()
+    wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
+    driver.find_element('id', 'addRule').click()
+    driver.find_element('id', 'ruleHost').send_keys('portal.test')
+    driver.find_element('css selector', '#ruleMatch option[value=domain]').click()
+    driver.find_element('id', 'saveRule').click()
+    wait.until(lambda d: 'portal.test' in d.find_element('id', 'rules').text)
+    driver.find_element('id', 'addList').click()
+    driver.find_element('css selector', '#listSource option[value=file]').click()
+    with TemporaryDirectory() as tmp:
+        data = Path(tmp) / 'example.list'
+        data.write_text('+.portal.test\n+.assets.test\n')
+        driver.find_element('id', 'listFile').send_keys(str(data))
+        driver.find_element('id', 'previewList').click()
+        wait.until(lambda d: d.find_element('id', 'listPreview').is_displayed())
+    driver.find_element('id', 'applyList').click()
+    wait.until(lambda d: d.find_element('id', 'listCount').text == '1')
+    wait.until(lambda d: not d.find_element('id', 'listPanel').is_displayed())
+    for host in ['portal.test', 'a.b.portal.test', 's1.assets.test']:
+        driver.get('http://%s:%d/' % (host, server.server_port))
+        first = driver.execute_script('return window.first')
+        assert first and first['cpu'] == 4 and 'Firefox/161.' in first['ua'], (host, first)
+        assert server.ua == first['ua'] and server.language == 'ja-JP', (host, server.ua, server.language)
+        if host == 'a.b.portal.test':
+            result = driver.execute_async_script("""
+              const done = arguments[0];
+              fetch('http://s1.assets.test:' + location.port + '/asset', {mode:'no-cors'})
+                .then(() => done(true)).catch(() => done(false));
+            """)
+            assert result and server.asset == (first['ua'], 'ja-JP'), getattr(server, 'asset', None)
+    print('Apex, nested subdomain and independent asset headers passed', flush=True)
+
+
 def functional(driver, url, server):
     wait = WebDriverWait(driver, 10)
     driver.get(url + '/options.html')
@@ -351,6 +403,7 @@ def functional(driver, url, server):
         assert restored[field] == original_guards[field], (restored, original_guards)
     print('Site preferences and API protections applied and restored', flush=True)
     check_fixed(driver, url, origin, settings, site)
+    domain_lists(driver, url, server)
 
 
 if __name__ == '__main__':

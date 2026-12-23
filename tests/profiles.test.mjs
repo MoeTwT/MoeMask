@@ -49,7 +49,7 @@ test('exact, native and unauthorized overrides prevent wider profile fallback', 
   const [page] = scriptsFor(scripts, 'wiki.docs.example.org');
   assert.deepEqual(page.js, ['profiles/cpu-4.js']);
   const actions = headers.filter(r =>
-    new RegExp(r.condition.regexFilter).test('https://wiki.docs.example.org/')
+    r.condition.resourceTypes?.includes('main_frame') && new RegExp(r.condition.regexFilter).test('https://wiki.docs.example.org/')
   ).sort((a, b) => b.priority - a.priority).map(r => r.action);
   assert.deepEqual(actions.map(a => a.type), ['modifyHeaders', 'allow', 'modifyHeaders']);
   assert.deepEqual(actions[0].requestHeaders.map(h => h.header), ['Accept-Language']);
@@ -95,7 +95,9 @@ test('native exceptions stop network restrictions on frames, subresources and ma
   assert.ok(exceptions.every(r => r.action.type === 'allow'));
   assert.equal(new Set(headers.map(r => r.id)).size, headers.length);
   const resources = headers.find(r => r.action.type === 'modifyHeaders' && r.condition.excludedResourceTypes);
-  assert.ok(resources.action.requestHeaders.every(h => h.operation === 'remove'));
+  assert.deepEqual(resources.action.requestHeaders.filter(h => h.operation === 'set').map(h => h.header),
+    ['Accept-Language', 'User-Agent']);
+  assert.ok(resources.action.requestHeaders.some(h => h.header === 'Sec-CH-UA' && h.operation === 'remove'));
   assert.ok(resources.action.responseHeaders.every(h => h.operation === 'remove'));
 });
 
@@ -122,6 +124,6 @@ test('matching frames can apply a navigation language even without any page scri
   const {scripts, headers, active} = MoeProfiles.plan(config, [true], '');
   assert.equal(scripts.length, 0);
   assert.equal(active[0], true);
-  assert.deepEqual(headers.map(h => h.condition.resourceTypes), [['main_frame'], ['sub_frame']]);
+  assert.deepEqual(headers.map(h => h.condition.resourceTypes), [['main_frame'], ['sub_frame'], undefined]);
   assert.ok(headers.every(h => h.action.requestHeaders[0].value === 'ja-JP'));
 });

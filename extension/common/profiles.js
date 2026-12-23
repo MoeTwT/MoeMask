@@ -49,8 +49,9 @@ globalThis.MoeProfiles = (() => {
     }).filter(item => item.mask);
   }
 
-  async function deriveSeeds(config, granted, storage) {
-    const labels = new Set(config.rules.flatMap((rule, index) => granted[index] ?
+  const listRule = item => ({group: item.group, match: 'list', host: ''});
+  async function deriveSeeds(config, granted, storage, items = []) {
+    const labels = new Set(config.rules.concat(items.map(listRule)).flatMap((rule, index) => granted[index] ?
       fixedChoices(config, rule).map(item => item.label) : []));
     const seeds = new Map();
     if (!labels.size) return seeds;
@@ -101,12 +102,13 @@ globalThis.MoeProfiles = (() => {
     return result;
   }
 
-  // Scope by destination. Never add a document's CSP or language to its resources.
+  // UA and language follow the destination, even for fonts, scripts and XHR.
+  // Only documents receive the extra content security policy.
   const scopes = ['main_frame', 'sub_frame', 'resources'];
   function changes(node, scope) {
     const requestHeaders = [], responseHeaders = [];
+    if (scope !== 'sub_frame' || node.frames) requestHeaders.push(...node.headers);
     if (scope === 'main_frame' || (scope === 'sub_frame' && node.frames)) {
-      requestHeaders.push(...node.headers);
       responseHeaders.push(...node.policy);
     }
     if (node.hints) {
@@ -120,64 +122,122 @@ globalThis.MoeProfiles = (() => {
     return action;
   }
 
-  // A wildcard match pattern also includes its apex. Split nested wildcard
-  // scopes at their roots and give the apex back to its nearest parent when
-  // there is no exact override. Each document must run at most one script set.
-  function plan(config, granted, browserUA, seeds = new Map()) {
-    const nodes = config.rules.map((rule, index) => ({
-      rule, index, ...preferences(config, rule, granted[index], browserUA, seeds), exclude: [],
+  // A registered wildcard includes its apex. Exclude it for children-only
+  // rules, and hand it back to the nearest parent when appropriate.
+  function plan(config, granted, browserUA, seeds = new Map(), lists = null) {
+    const owners = config.rules.concat((lists?.items ?? []).map(listRule)).map((rule, index) => ({
+      index, ...preferences(config, rule, granted[index], browserUA, seeds),
     }));
-    const parents = new Map(), exact = new Set();
-    for (const node of nodes) {
-      if (node.rule.match === 'subdomains') parents.set(node.rule.host, node);
-      else exact.add(node.rule.host);
+    const nodes = [], parents = new Map(), exact = new Set();
+    function add(rule, index, bulk) {
+      const node = {rule, owner: owners[index], bulk};
+      nodes.push(node);
+      if (rule.match !== 'exact') parents.set(rule.host, node);
+      else exact.add(rule.host);
     }
-    const scripts = [], headers = [];
-    function register(node, match, excludes, id) {
-      if (!node.js.length) return;
+    config.rules.forEach((rule, i) => add(rule, i, false));
+    if (lists) {
+      for (const [host, i] of lists.domains) add({host, match: 'domain'}, config.rules.length + i, true);
+      for (const [host, i] of lists.exact) add({host, match: 'exact'}, config.rules.length + i, true);
+    }
+
+    const scripts = [], headers = [], batches = new Map();
+    function register(owner, matches, excludes, id) {
+      if (!owner.js.length) return;
       const script = {
-        id: 'moe-' + id, js: node.js, matches: patterns(match), runAt: 'document_start',
-        world: 'MAIN', allFrames: node.frames, persistAcrossSessions: true,
+        id: 'moe-' + id, js: owner.js, matches, runAt: 'document_start',
+        world: 'MAIN', allFrames: owner.frames, persistAcrossSessions: true,
       };
-      if (node.frames) script.matchOriginAsFallback = true;
-      if (excludes.length) script.excludeMatches = excludes;
+      if (owner.frames) script.matchOriginAsFallback = true;
+      if (excludes?.length) script.excludeMatches = excludes;
       scripts.push(script);
     }
+    function exclude(node, match) {
+      if (node.owner.js.length) (node.exclude ??= []).push(...match);
+    }
+    function emit(owner, priority, constraint, inherited) {
+      for (const [slot, scope] of scopes.entries()) {
+        const action = changes(owner, scope);
+        const override = inherited & (1 << slot);
+        if (!action && !override) continue;
+        const condition = scope === 'resources'
+          ? {...constraint, excludedResourceTypes: ['main_frame', 'sub_frame']}
+          : {...constraint, resourceTypes: [scope]};
+        if (override) headers.push({id: headers.length + 1, priority, condition, action: {type: 'allow'}});
+        if (action) headers.push({id: headers.length + 1, priority: priority + 1, condition, action});
+      }
+    }
+    for (const owner of owners) {
+      owner.mask = scopes.reduce((m, scope, i) => changes(owner, scope) ? m | (1 << i) : m, 0);
+    }
     for (const node of nodes) {
-      const {rule, index} = node;
-      const wildcard = rule.match === 'subdomains';
-      const apex = {host: rule.host, match: 'exact'};
-      if (wildcard) node.exclude.push(...patterns(apex));
+      const {rule, owner, bulk} = node;
+      const {host, match} = rule;
+      const tree = match !== 'exact';
+      const apex = {host, match: 'exact'};
+      if (match === 'subdomains') exclude(node, patterns(apex));
       const ancestors = [];
-      const parts = rule.host.split('.');
-      for (let i = 1; i < parts.length; i++) {
-        const ancestor = parents.get(parts.slice(i).join('.'));
-        if (!ancestor) continue;
-        ancestors.push(ancestor);
+      if (!tree && parents.get(host)?.rule.match === 'domain') ancestors.push(parents.get(host));
+      for (let i = host.indexOf('.'); i !== -1; i = host.indexOf('.', i + 1)) {
+        const ancestor = parents.get(host.slice(i + 1));
+        if (ancestor) ancestors.push(ancestor);
       }
       const [parent] = ancestors;
       if (parent) {
-        if (wildcard || !parents.has(rule.host)) parent.exclude.push(...patterns(rule));
-        if (wildcard && !exact.has(rule.host)) register(parent, apex, [], 'apex-' + index);
+        if (tree || !parents.has(host) || parent.rule.host === host) {
+          exclude(parent, bulk ? [listPattern(rule)] : patterns(rule));
+        }
+        if (match === 'subdomains' && !exact.has(host)) {
+          register(parent.owner, patterns(apex), [], 'apex-' + owner.index);
+        }
       }
-      const priority = wildcard ? 2 * rule.host.length : 1000;
-      const prefix = wildcard ? '([a-z0-9-]+\\.)+' : '';
-      const regexFilter = '^https?://' + prefix + rule.host.replaceAll('.', '\\.') + '\\.?(:[0-9]+)?/';
-      for (const [slot, scope] of scopes.entries()) {
-        const action = changes(node, scope);
-        const inherited = ancestors.some(a => changes(a, scope));
-        if (!action && !inherited) continue;
-        const condition = scope === 'resources'
-          ? {regexFilter, excludedResourceTypes: ['main_frame', 'sub_frame']}
-          : {regexFilter, resourceTypes: [scope]};
-        // Explicit native overrides must also stop less-specific parent rules.
-        const id = 2 * (index * scopes.length + slot) + 1;
-        if (inherited) headers.push({id, priority, condition, action: {type: 'allow'}});
-        if (action) headers.push({id: id + 1, priority: priority + 1, condition, action});
+      const inherited = ancestors.reduce((mask, a) => mask | a.owner.mask, 0);
+      if (bulk) {
+        // Siblings can share a registration. Never batch an ancestor together
+        // with a descendant: an exclusion would then cover both.
+        const key = [owner.index, match, ancestors.length, inherited].join('-');
+        if (!batches.has(key)) batches.set(key, []);
+        batches.get(key).push(node);
+        continue;
+      }
+      const prefix = !tree ? '' : '([a-z0-9-]+\\.)' + (match === 'domain' ? '*' : '+');
+      const regexFilter = '^https?://' + prefix + host.replaceAll('.', '\\.') + '\\.?(:[0-9]+)?/';
+      emit(owner, tree ? 2 * host.length : 1000, {regexFilter}, inherited);
+    }
+    for (const node of nodes) {
+      if (!node.bulk) register(node.owner, patterns(node.rule), node.exclude, node.owner.index);
+    }
+    function listPattern(rule) {
+      return '*://' + (rule.match === 'domain' ? '*.' : '') + rule.host + '/*';
+    }
+    for (const [key, batch] of batches) {
+      const [, match, level, inherited] = key.split('-');
+      const {owner} = batch[0];
+      const priority = match === 'exact' ? 1000 : 2 * (Number(level) + 1);
+      // DNR requestDomains includes subdomains. Keep exact hosts anchored in
+      // small regexes and never widen an exact CDN exception to its siblings.
+      for (let start = 0; start < batch.length; start += 4000) {
+        const part = batch.slice(start, start + 4000);
+        if (owner.js.length) register(owner, part.map(n => listPattern(n.rule)),
+          part.flatMap(n => n.exclude ?? []), 'list-' + key + '-' + start);
+        if (!owner.mask && !Number(inherited)) continue;
+        const domains = part.map(n => n.rule.host);
+        if (match === 'domain') {
+          emit(owner, priority, {requestDomains: domains, urlFilter: '|http'}, Number(inherited));
+        } else {
+          let names = '';
+          const flush = () => emit(owner, priority,
+            {regexFilter: '^https?://(' + names + ')\\.?(:[0-9]+)?/'}, Number(inherited));
+          for (const domain of domains) {
+            const escaped = domain.replaceAll('.', '\\.');
+            if (names && names.length + escaped.length > 72) { flush(); names = ''; }
+            names += (names ? '|' : '') + escaped;
+          }
+          if (names) flush();
+        }
       }
     }
-    for (const node of nodes) register(node, node.rule, node.exclude, node.index);
-    const active = nodes.map(node => node.js.length > 0 || node.policy.length > 0
+    const active = owners.map(node => node.js.length > 0 || node.policy.length > 0
       || (node.frames && node.headers.length > 0));
     return {scripts, headers, active};
   }
