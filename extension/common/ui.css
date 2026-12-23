@@ -262,3 +262,29 @@ dialog::backdrop { background: #1e1b3652; }
 
 #sourceDetails { margin-top: 10px; }
 #sourceUrl { overflow-wrap: anywhere; }
+
+.popup .health { margin: 0 0 10px; gap: 6px; flex-wrap: wrap; }
+.badge.warning, .popup #rtc .badge.warning { color: #8d3718; background: #ffede4; }
+.popup .health .badge { flex: 0 1 auto; }
+#rtc p { overflow-wrap: anywhere; }
+.popup #rtc p { margin-top: 6px; }
+.popup .fingerprint summary { display: list-item; }
+.popup .fingerprint summary span { text-align: right; max-width: 68%; }
+.popup .fingerprint summary::after { content: ''; display: block; clear: both; }
+
+#tracking .row { flex-wrap: wrap; }
+#trackingHosts { overflow-wrap: anywhere; font: 13px/1.7 monospace; }
+#trackingMessage { color: var(--accent); }
+#trackingMessage.error { color: #a53947; }
+#tracking .columns, #saveTracking { margin-top: 12px; }
+#tracking textarea {
+  margin-top: 6px;
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 10px;
+  font: 13px/1.5 monospace;
+  color: var(--ink);
+  resize: vertical;
+}

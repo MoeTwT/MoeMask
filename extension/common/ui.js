@@ -108,7 +108,9 @@ globalThis.MoeUI = (() => {
   control.setAttribute('role', 'group');
   control.setAttribute('aria-label', 'WebRTC 全局设置');
   header.append(node('h2', 'WebRTC'), status);
-  rtc.append(header, control, hint);
+  const actual = node('p');
+  status.setAttribute('role', 'status');
+  rtc.append(header, control, hint, actual);
   const labels = {native: '浏览器管理', limit: '限制非代理 UDP', off: '关闭对等连接'};
   for (const [mode, label] of Object.entries(labels)) {
     const button = node('button', label);
@@ -124,30 +126,91 @@ globalThis.MoeUI = (() => {
     control.append(button);
   }
 
+  const externalControl = level => ['controlled_by_other_extensions', 'not_controllable'].includes(level);
+  const controlLabels = {
+    controlled_by_this_extension: 'MoeMask',
+    controllable_by_this_extension: '浏览器',
+    controlled_by_other_extensions: '其他扩展',
+    not_controllable: '浏览器策略',
+  };
+
   function showRTC(state) {
+    const external = state.external || externalControl(state.level);
+    const unavailable = state.level === 'unavailable';
+    const unauthorized = state.level === 'permission_required';
     for (const button of control.children) {
-      button.hidden = button.dataset.rtc === 'off' && !state.canDisable;
-      button.disabled = state.level === 'unavailable' ||
-        (button.dataset.rtc === 'native' && state.level === 'permission_required');
-      button.setAttribute('aria-pressed', button.dataset.rtc === state.mode);
+      const mode = button.dataset.rtc;
+      button.hidden = mode === 'off' && !state.canDisable;
+      button.disabled = unavailable || (mode === 'native' ? unauthorized :
+        externalControl(mode === 'off' ? state.peerLevel : state.policyLevel));
+      button.setAttribute('aria-pressed', !unavailable && !unauthorized && mode === state.mode);
     }
-    const external = ['controlled_by_other_extensions', 'not_controllable'].includes(state.level);
-    status.textContent = state.controlled ? '全局 · 已启用' : external ? '全局 · 外部控制' : '全局';
-    status.title = state.policy || '';
+    status.classList.toggle('warning', Boolean(external || unavailable || state.interrupted));
+    status.textContent = '全局' + (external ? ' · 外部控制' : state.interrupted ? ' · 保护中断' :
+      unavailable ? ' · 无法读取' : unauthorized ? ' · 未授权' : state.controlled ? ' · 已启用' : '');
     const notes = {
       native: '由浏览器管理。限制 UDP 仍允许其他连接。',
       limit: '已限制非代理 UDP，仍可能建立其他连接。',
-      off: '已关闭网页对等连接，语音和视频通话可能无法使用。'
+      off: '已关闭网页对等连接，语音和视频通话可能无法使用。',
     };
-    hint.textContent = state.level === 'unavailable' ? '无法读取当前设置。' :
-      '影响所有网站。' + notes[state.mode];
+    hint.textContent = (state.interrupted ? '原 WebRTC 偏好未生效。' : '') +
+      (unavailable ? '无法读取当前设置。' : unauthorized ? '启用限制时会申请隐私权限，当前策略未验证。' :
+        external ? '其他扩展或浏览器策略管理部分设置。请核对实际值。' : '影响所有网站。' + notes[state.mode]);
+    actual.hidden = unavailable || unauthorized;
+    const owner = level => controlLabels[level] || '控制方未知';
+    const policy = (state.policy || '未知') + '（' + owner(state.policyLevel ?? state.level) + '）';
+    const peer = state.peerEnabled == null ? '' :
+      ' · 对等连接' + (state.peerEnabled ? '开启' : '关闭') + '（' + owner(state.peerLevel) + '）';
+    actual.textContent = actual.hidden ? '' : 'IP 策略 ' + policy + peer;
+  }
+
+  function showStatus(state) {
+    showRTC(state.rtc);
+    const protection = $('protection');
+    if (!protection) return;
+    const labels = {normal: '全局规则正常', partial: '部分保护生效', failed: '保护失效', idle: '无启用规则'};
+    protection.textContent = state.recovered ? '已恢复上次规则' : labels[state.protection] || '状态未知';
+    protection.classList.toggle('warning', !['normal', 'idle'].includes(state.protection) || Boolean(state.recovered));
+    const tracking = $('trackingState');
+    const info = state.tracking;
+    tracking.hidden = !info;
+    if (info) {
+      const problem = Boolean(info.error || (info.enabled && !info.active));
+      tracking.classList.toggle('warning', problem);
+      tracking.textContent = '第三方拦截 · ' + (problem ? '需检查' : info.active ? '已启用' : '关闭');
+    }
+  }
+
+  // Refresh the control owner when another extension or policy takes over.
+  // Leave any in-progress form and its notice alone.
+  function updateControl() {
+    api.runtime.sendMessage({type: 'status'}).then(showStatus).catch(() => {
+      showRTC({level: 'unavailable'});
+    });
+  }
+  function watchRTC() {
+    const network = api.privacy?.network;
+    for (const setting of [network?.webRTCIPHandlingPolicy, network?.peerConnectionEnabled]) {
+      const change = setting?.onChange;
+      if (change && !change.hasListener(updateControl)) change.addListener(updateControl);
+    }
+  }
+  for (const event of [api.permissions.onAdded, api.permissions.onRemoved]) {
+    event.addListener(change => {
+      if (change.permissions?.includes('privacy')) {
+        watchRTC();
+        updateControl();
+      }
+    });
   }
 
   async function sync(type = 'status', tabId, mode) {
     const state = await api.runtime.sendMessage({type, tabId, mode});
     if (!state?.rtc) throw new Error('无法读取扩展状态，请重新打开页面。');
-    showRTC(state.rtc);
-    notice(state.error, Boolean(state.error));
+    showStatus(state);
+    if (state.rtc.level !== 'permission_required') watchRTC();
+    const message = state.error || state.tracking?.error;
+    notice(message, Boolean(message));
     return state;
   }
 

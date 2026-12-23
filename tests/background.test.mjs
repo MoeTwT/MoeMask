@@ -16,7 +16,7 @@ function event() {
 
 function setting(initial) {
   return {
-    value: initial, levelOfControl: 'controllable_by_this_extension',
+    onChange: event(), value: initial, levelOfControl: 'controllable_by_this_extension',
     async get() { return {value: this.value, levelOfControl: this.levelOfControl}; },
     async set({value}) { this.value = value; this.levelOfControl = 'controlled_by_this_extension'; },
     async clear() {
@@ -45,7 +45,14 @@ function setup(firefox = false) {
       id: 'test', onMessage: event(), onInstalled: event(), onStartup: event(),
       getBrowserInfo: firefox ? () => {} : undefined,
     },
-    storage: {local: {get: async () => ({config: api.config, domainLists: api.domainLists})}, onChanged: event()},
+    action: {
+      setBadgeText({text}) { api.badge = text; }, setBadgeBackgroundColor() {}, setTitle() {},
+    },
+    storage: {local: {
+      get: async () => ({config: api.config, domainLists: api.domainLists,
+        verifiedProfiles: api.verifiedProfiles, rtcIntent: api.rtcIntent, tracking: api.tracking}),
+      set: async data => Object.assign(api, structuredClone(data)),
+    }, onChanged: event()},
     permissions: {
       onAdded: event(), onRemoved: event(),
       contains: async ({origins}) => origins ? origins.length === 2 && api.hosts : api.privacyGranted,
@@ -79,9 +86,9 @@ function setup(firefox = false) {
     },
     installed: [], hosts: true, privacyGranted: false,
   };
-  const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa});
+  const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa, crypto, TextEncoder});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
+  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();
@@ -89,7 +96,11 @@ function setup(firefox = false) {
   api.config.rules.push({match: 'subdomains', host: 'example.org', group: 'reading'});
   const send = (type, extra) => new Promise(resolve =>
     api.runtime.onMessage.fire({type, ...extra}, {id: 'test'}, resolve));
-  return {api, network, tab, send, sheets: () => content.document.adoptedStyleSheets};
+  const restart = () => {
+    api.runtime.onMessage = event();
+    load('background.js');
+  };
+  return {api, network, tab, send, restart, sheets: () => content.document.adoptedStyleSheets};
 }
 
 test('only authorized top-level pages get a single removable stylesheet', async () => {
@@ -134,7 +145,7 @@ test('language matching is anchored, honors native exceptions, and handles delet
   assert.equal(api.installed.length, 0);
 });
 
-test('DNR failure removes stale preferences and reports failure', async () => {
+test('DNR failure retains the last verified preferences and reports failure', async () => {
   const {api, send} = setup();
   await send('refresh');
   assert.equal(api.installed.length, 2);
@@ -143,7 +154,14 @@ test('DNR failure removes stale preferences and reports failure', async () => {
   const status = await send('refresh', {tabId: 1});
   assert.equal(status.languageReady, false);
   assert.match(status.error, /语言/);
-  assert.equal(api.installed.length, 0);
+  assert.equal(status.recovered, true);
+  assert.equal(status.protection, 'partial');
+  assert.equal(api.badge, '!');
+  assert.equal(api.installed[0].action.requestHeaders[0].value, 'en-US');
+  assert.deepEqual([...api.registered.values()][0].js[0], 'profiles/language-en-US.js');
+  api.reject = false;
+  assert.equal((await send('refresh')).protection, 'normal');
+  assert.equal(api.badge, 'OK');
 });
 
 for (const firefox of [false, true]) {
@@ -219,7 +237,7 @@ test('registration follows site edits, native changes and permission revocation'
   assert.equal(api.installed.length, 0);
 });
 
-test('a failure in either browser API clears the paired UA and content rules', async () => {
+test('rollback restores paired rules or explicitly reports loss of protection', async () => {
   for (const failure of ['rejectScripts', 'reject']) {
     const {api, send} = setup();
     Object.assign(api.config.groups.reading, {ua: 'chrome', os: 'linux'});
@@ -230,8 +248,16 @@ test('a failure in either browser API clears the paired UA and content rules', a
     const state = await send('refresh', {tabId: 1});
     assert.equal(state.fingerprintReady, false);
     assert.match(state.error, /加载失败/);
-    assert.equal(api.installed.length, 0);
-    assert.equal(api.registered.size, 0);
+    if (failure === 'rejectScripts') {
+      assert.equal(api.installed.length, 0);
+      assert.equal(api.registered.size, 0);
+      assert.equal(state.protection, 'failed');
+      assert.equal(api.badge, '×');
+    } else {
+      assert.equal(api.installed.length, 2);
+      assert.equal(api.registered.size, 1);
+      assert.equal(state.recovered, true);
+    }
   }
 });
 
@@ -292,4 +318,128 @@ test('switching compiled lists with the same name invalidates matching, corrupt 
   assert.ok((await set('aW52YWxpZA==')).error);
   assert.equal(api.installed.length, 0);
   assert.equal(api.registered.size, 0);
+});
+
+
+for (const firefox of [false, true]) {
+  const name = firefox ? 'Firefox' : 'Chrome';
+  test(name + ' recovers after restart without reviving deleted scopes or touching tracker rules', async () => {
+    const {api, send, restart} = setup(firefox);
+    const tracker = {id: 1000001, action: {type: 'block'}};
+    api.installed.push(tracker);
+    api.config.rules.push({host: 'other.example', match: 'exact', group: 'reading'});
+    await send('refresh');
+    restart();
+    api.config.rules.pop();
+    api.config.groups.reading.language = 'ja-JP';
+    const install = api.scripting.registerContentScripts;
+    api.scripting.registerContentScripts = async entries => {
+      if (entries.some(entry => entry.js.includes('profiles/language-ja-JP.js'))) throw Error();
+      return install(entries);
+    };
+    assert.equal((await send('refresh')).recovered, true);
+    assert.equal(api.registered.size, 1);
+    assert.equal(api.installed.length, 3);
+    assert.ok(!JSON.stringify(api.installed).includes('other'));
+    assert.ok(!JSON.stringify(api.verifiedProfiles).includes('other'));
+    assert.ok(api.installed.includes(tracker));
+    api.hosts = false;
+    assert.equal((await send('refresh')).protection, 'partial');
+    assert.deepEqual(api.installed, [tracker]);
+    assert.equal(api.registered.size, 0);
+  });
+}
+
+test('inspectOnly does not modify the document, WebRTC takeover and lost permission are reported', async () => {
+  const {api, send, network, sheets} = setup(true);
+  const result = await send('status', {tabId: 1, inspectOnly: true});
+  assert.equal(result.host, 'a.example.org');
+  assert.equal(sheets().length, 0);
+  api.privacyGranted = true;
+  await send('setRTC', {mode: 'off'});
+  network.peerConnectionEnabled.levelOfControl = 'controlled_by_other_extensions';
+  network.peerConnectionEnabled.value = true;
+  network.peerConnectionEnabled.onChange.fire();
+  const status = await send('status');
+  assert.equal(status.rtc.external, true);
+  assert.equal(status.rtc.peerEnabled, true);
+  assert.equal(status.rtc.interrupted, true);
+  assert.equal(status.protection, 'partial');
+  api.privacyGranted = false;
+  assert.equal((await send('refresh')).rtc.interrupted, true);
+});
+
+for (const firefox of [false, true]) {
+  const name = firefox ? 'Firefox' : 'Chrome';
+  test(name + ' tracker remains active across a profile failure and respects revocation', async () => {
+    const {api, send} = setup(firefox);
+    api.config.rules.push({match: 'exact', host: 'hm.baidu.com', group: 'native'});
+    api.config.rules.push({match: 'domain', host: 'baidu.com', group: 'reading'});
+    api.tracking = {enabled: true};
+    const initial = await send('refresh');
+    assert.equal(initial.tracking.active, true);
+    const block = api.installed.find(rule => rule.action.type === 'block');
+    const allows = api.installed.filter(rule => rule.action.type === 'allow');
+    assert.ok(allows.length && allows.every(rule => rule.priority < block.priority));
+    api.reject = true;
+    api.config.groups.reading.language = 'zh-TW';
+    const rolledBack = await send('refresh');
+    assert.equal(rolledBack.recovered, true);
+    assert.equal(rolledBack.tracking.active, true);
+    assert.ok(api.installed.includes(block));
+    api.hosts = false;
+    const revoked = await send('refresh');
+    assert.equal(revoked.tracking.active, false);
+    assert.equal(revoked.protection, 'partial');
+    assert.equal(api.installed.length, 0);
+  });
+}
+
+test('preflight rejects excessive rules before touching the old plan, persists only list references', async () => {
+  const {api, send, restart} = setup();
+  api.config.rules = [];
+  api.domainLists = [{name: 'set.list', group: 'reading', text: 'first.example'}];
+  await send('refresh');
+  assert.ok(!JSON.stringify(api.verifiedProfiles).includes('first.example'));
+  restart();
+  api.declarativeNetRequest.MAX_NUMBER_OF_REGEX_RULES = 2;
+  api.declarativeNetRequest.updateDynamicRules = () => assert.fail('unexpected DNR update');
+  api.config.rules.push({match: 'exact', host: 'second.example', group: 'reading'});
+  const result = await send('refresh');
+  assert.equal(result.recovered, true);
+  assert.equal(api.installed.length, 2);
+  assert.ok(api.installed.every(rule => rule.condition.regexFilter.includes('first')));
+});
+
+test('a failed update cannot revive a native exception or a revoked site', async () => {
+  const {api, send} = setup();
+  const rule = api.config.rules[0];
+  api.config.rules.push({match: 'exact', host: 'second.example', group: 'reading'});
+  api.config.rules.push({match: 'exact', host: 'third.example', group: 'reading'});
+  await send('refresh');
+  rule.group = 'native';
+  api.permissions.contains = async ({origins}) => Boolean(origins && !origins[0].includes('second'));
+  api.config.groups.reading.language = 'ja-JP';
+  const update = api.declarativeNetRequest.updateDynamicRules;
+  api.declarativeNetRequest.updateDynamicRules = args => {
+    if (JSON.stringify(args.addRules).includes('ja-JP')) throw Error();
+    return update(args);
+  };
+  const result = await send('refresh');
+  assert.equal(result.recovered, true);
+  assert.equal(api.installed.length, 2);
+  assert.ok(api.installed.every(rule => rule.condition.regexFilter.includes('third')));
+  assert.equal(api.registered.size, 1);
+  assert.ok([...api.registered.values()][0].matches.every(pattern => pattern.includes('third')));
+});
+
+test('a corrupt replacement list cannot erase unrelated verified site preferences', async () => {
+  const {api, send} = setup();
+  api.domainLists = [{name: 'set.list', group: 'reading', text: 'first.example'}];
+  await send('refresh');
+  api.domainLists = [{name: 'set.list', group: 'reading', text: 'https://bad.test'}];
+  const result = await send('refresh');
+  assert.equal(result.recovered, true);
+  assert.equal(api.installed.length, 2);
+  assert.equal(api.verifiedProfiles.refs.length, 0);
 });

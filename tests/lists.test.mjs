@@ -118,3 +118,59 @@ test('exact list entries share anchored alternatives without covering descendant
     check(host + '.example', 'native');
   }
 });
+
+test('access preview keeps the 80/81 boundary for text and binary inputs', () => {
+  for (const n of [80, 81]) {
+    const raw = list('limit', Array.from({length: n}, (_, i) => 't' + i + '.test').join('\n'));
+    const item = MoeLists.validate(MoeLists.serialize([raw]))[0];
+    const expected = n === 80 ? n * 2 : 2;
+    for (const value of [raw, item]) {
+      assert.equal(MoeLists.permissions(value).length, expected);
+      assert.equal(MoeLists.permissions(value) === MoeLists.all, n > 80);
+    }
+  }
+});
+
+test('skipped broad suffixes cannot survive in binary storage, exact sibling names survive', () => {
+  const source = MoeLists.binaryPreview(MoeCompiled.encode('+.github.io\ngithub.io\n+.cn\n+.example.com'));
+  const preview = MoeLists.selectBroad(source, new Set(['cn']));
+  assert.equal(preview.compiled, undefined);
+  assert.equal(preview.skipped, 1);
+  assert.equal(preview.count, 3);
+  assert.deepEqual(preview.broad, ['cn']);
+  const stored = MoeLists.serialize([{name: 'n', text: preview.text, group: 'reading'}]);
+  const restored = MoeLists.validate(stored)[0];
+  assert.deepEqual(new Set(restored.lines), new Set(['+.cn', 'github.io', '+.example.com']));
+  assert.equal(MoeLists.selectBroad(source, new Set(source.broad)).compiled, source.compiled);
+  assert.equal(MoeLists.selectBroad(MoeLists.parse('+.cn'), new Set()).count, 0);
+});
+
+test('new authorization predicts other paused dependencies and respects host and scheme boundaries', () => {
+  const deps = MoeLists.dependencies([
+    site('a.test'), site('child.a.test', 'exact'), site('nota.test', 'exact'), site('native.test', 'exact', 'native')
+  ], [list('combined', 'child.a.test\n+.b.test')], true);
+  const grant = MoeRules.patterns(site('a.test'));
+  const present = ['http://*.a.test/*', '*://*.b.test/*'];
+  assert.deepEqual(MoeLists.impact(deps, present, grant), {
+    added: ['https://*.a.test/*'], activated: ['*.a.test', 'child.a.test', 'combined'],
+  });
+  assert.deepEqual(MoeLists.impact(deps, [], MoeRules.patterns(site('a.test', 'exact'))).activated, []);
+  assert.deepEqual(MoeLists.impact(deps, present, MoeLists.all).activated,
+    ['*.a.test', 'child.a.test', 'nota.test', 'combined', '第三方跟踪拦截']);
+  assert.deepEqual(MoeLists.impact(deps, ['<all_urls>'], MoeLists.all), {activated: [], added: []});
+});
+
+test('suggested cleanup excludes shared wildcard, partial and tracker grants', () => {
+  const deps = MoeLists.dependencies([site('example.test', 'exact')], [list('remaining', '+.a.test')], false);
+  const granted = [...MoeLists.all, 'https://*.example.test/*', 'http://*.a.test/*', 'https://unused.test/*'];
+  assert.deepEqual(MoeLists.unusedOrigins(deps, granted), ['https://unused.test/*']);
+  assert.deepEqual(MoeLists.unusedOrigins(MoeLists.dependencies([], [], true), MoeLists.all), []);
+  assert.deepEqual(MoeLists.unusedOrigins([], MoeLists.all), MoeLists.all);
+});
+
+test('overlap preview handles exact, subdomain, wildcard, nested suffix and lookalikes', () => {
+  const a = list('A', 'x.example.test\n+.assets.test');
+  const others = [site('example.test'), site('x.example.test', 'subdomains'), site('assets.test', 'exact'),
+    list('nested', '+.a.assets.test'), list('lookalike', 'notassets.test'), list('wide', '+.example.test')];
+  assert.deepEqual(MoeLists.overlaps(a, others), [others[0], others[2], others[3], others[5]]);
+});

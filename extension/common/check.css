@@ -48,3 +48,8 @@ li + li { margin-top: 7px; }
   .environment dl div { align-items: start; }
   dt { max-width: 42%; }
 }
+
+.coverage { margin: 12px 0 22px; padding-block: 12px 16px; }
+.coverage dl { margin: 0; }
+dd small { display: block; margin-top: 3px; }
+.environment .mismatch { color: #9a4114; }

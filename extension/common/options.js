@@ -221,6 +221,7 @@
           guard === '原生' ? '' : '防护 ' + guard, source].filter(Boolean).join(' · ')));
         if (!granted[index]) {
           controls.append(action('grant', '授权', async () => {
+            if (!confirmGrant(MoeRules.patterns(rule))) return;
             if (!await grant(rule)) throw new Error('尚未授予网站访问权限。');
             await refresh('已授权，请刷新相关网页。');
           }));
@@ -243,8 +244,97 @@
     }
   }
 
+  let access, accessRevision = 0;
+  const permissionPanel = $('permissions').closest('details');
+  const result = node('p');
+  result.setAttribute('role', 'status');
+  $('permissions').before(result);
+
+  async function snapshot() {
+    const [{origins = []}, current, {domainLists = [], tracking}] = await Promise.all([
+      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking']),
+    ]);
+    const items = MoeLists.validate(domainLists, access?.items);
+    const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled);
+    const unused = MoeLists.unusedOrigins(deps, origins);
+    return {origins, deps, unused, items};
+  }
+
+  // Firefox needs the request to stay in the click handler. Refresh the
+  // preview on changes and refuse to request from a stale permission snapshot.
+  function impact(requested) {
+    if (!access) throw Error('正在核对网站权限，请稍后重试。');
+    return MoeLists.impact(access.deps, access.origins, requested);
+  }
+
+  function confirmGrant(requested) {
+    const {activated} = impact(requested);
+    return !activated.length || confirm('授予网站权限也可能立即恢复以下项目，即使新设置未能保存。是否继续？\n' +
+      activated.join('\n'));
+  }
+
+  function review() {
+    permissionPanel.open = true;
+    permissionPanel.scrollIntoView({block: 'nearest'});
+    return run(showPermissions);
+  }
+
+  globalThis.MoeAccess = Object.freeze({impact, confirmGrant, confirmAll: () => confirmGrant(MoeLists.all), review});
+
+  async function grantedDependencies(deps) {
+    const granted = await Promise.all(deps.map(dep => api.permissions.contains({origins: dep.origins})));
+    return new Set(deps.filter((_, index) => granted[index]).map(dep => JSON.stringify(dep.origins)));
+  }
+
+  async function revoke(patterns, onlyUnused) {
+    const before = await snapshot();
+    const unused = new Set(before.unused);
+    if (onlyUnused && patterns.some(pattern => !unused.has(pattern))) {
+      await showPermissions();
+      throw Error('权限依赖已变化，请重新核对。');
+    }
+    const activeBefore = await grantedDependencies(before.deps);
+    const removing = new Set(patterns);
+    const keep = before.origins.filter(origin => !removing.has(origin));
+    const affected = MoeLists.impact(before.deps, keep, patterns).activated;
+    const warning = affected.length ? '可能暂停以下项目，收窄授权后可能需要重新授权。\n' + affected.join('\n') :
+      '现有已授权规则预计不受影响。按需下载列表时可能再次申请访问。';
+    if (!confirm('撤回以下网站权限？\n' + patterns.join('\n') + '\n' + warning)) return;
+    if (!await api.permissions.remove({origins: patterns})) throw Error('请在浏览器扩展管理页中撤回此授权。');
+    await refresh('已重新核对权限，请查看权限管理中的结果。');
+    const after = await snapshot();
+    const activeAfter = await grantedDependencies(after.deps);
+    const lost = after.deps.filter(dep => {
+      const key = JSON.stringify(dep.origins);
+      return activeBefore.has(key) && !activeAfter.has(key);
+    });
+    const retained = patterns.filter(pattern => after.origins.includes(pattern));
+    result.textContent = retained.length ? '浏览器保留了部分所选权限。' :
+      '所选授权已移除。其他已授权范围仍可能覆盖这些网站。';
+    if (lost.length) {
+      result.textContent += '需重新授权的项目有 ' + lost.map(dep => dep.label).join('、') + '。';
+      const narrow = lost.filter(dep => dep.origins !== MoeLists.all);
+      const origins = [...new Set(narrow.flatMap(dep => dep.origins))];
+      if (origins.length) result.append(action('narrow', '仅重新授权仍需的具体网站', async () => {
+        if (JSON.stringify(access?.deps) !== JSON.stringify(after.deps)) {
+          throw Error('权限依赖已变化，请逐项重新授权。');
+        }
+        if (!confirmGrant(origins)) return;
+        if (!await api.permissions.request({origins})) throw Error('未重新授权，请按需逐项授权。');
+        await refresh('已重新核对网站权限。');
+        result.textContent = await api.permissions.contains({origins}) ?
+          '已恢复具体网站权限，请刷新相关网页。' : '部分权限未恢复，请按需逐项授权。';
+      }));
+    }
+  }
+
   async function showPermissions() {
-    const {origins = []} = await api.permissions.getAll();
+    const revision = ++accessRevision;
+    const next = await snapshot();
+    if (revision !== accessRevision) return;
+    access = next;
+    const {origins, unused} = access;
+    const unusedSet = new Set(unused);
     const bySite = new Map();
     for (const origin of origins) {
       const label = origin.replace(/^https?:\/\//, '').replace(/\/\*$/, '');
@@ -253,21 +343,30 @@
     }
     $('permissions').replaceChildren();
     if (!bySite.size) $('permissions').append(node('p', '暂无已授权的网站。'));
+    if (unused.length) {
+      $('permissions').append(action('clean', '检查并撤回 ' + unused.length + ' 项未使用的权限',
+        () => revoke(unused, true)));
+    }
     for (const [label, patterns] of bySite) {
       const row = node('div', '', 'entry');
-      row.append(node('strong', label), action('revoke', '撤回授权', async () => {
-        if (!confirm('撤回以下网站权限？这可能影响多条规则。\n' + patterns.join('\n'))) return;
-        const removed = await api.permissions.remove({origins: patterns});
-        if (!removed) throw new Error('请在浏览器扩展管理页中撤回此授权。');
-        await refresh('已撤回所选权限。其他已授权范围仍可能覆盖此网站。');
-      }));
+      const title = node('div');
+      title.append(node('strong', label === '*' ? '所有网站' : label),
+        node('p', patterns.join('、') + (patterns.every(origin => unusedSet.has(origin)) ? ' · 无规则依赖' : '')));
+      row.append(title, action('revoke', '撤回授权', () => revoke(patterns, false)));
       $('permissions').append(row);
     }
   }
 
-  for (const change of [api.permissions.onAdded, api.permissions.onRemoved]) {
-    change.addListener(() => run(showPermissions));
+  function invalidate() {
+    access = null;
+    run(showPermissions);
   }
+  for (const change of [api.permissions.onAdded, api.permissions.onRemoved]) {
+    change.addListener(invalidate);
+  }
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking)) invalidate();
+  });
 
   async function refresh(message) {
     const state = await sync('refresh');
@@ -376,6 +475,7 @@
       const next = structuredClone(config);
       next.rules[editing] = rule;
       MoeRules.validate(next);
+      if (rule.group !== 'native' && !confirmGrant(MoeRules.patterns(rule))) return;
       if (!await grant(rule)) throw new Error('未授予网站权限，规则尚未保存。');
       await commit(next);
     }, $('editorError'));

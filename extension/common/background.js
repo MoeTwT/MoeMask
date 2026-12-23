@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -20,7 +20,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
 
   // Persistent registrations must survive a sleeping worker. Keep matching
   // entries in place while reconciling changes to other sites.
-  async function syncScripts(scripts) {
+  async function syncScripts(scripts, verify = false) {
     const current = (await api.scripting.getRegisteredContentScripts())
       .filter(script => script.id.startsWith('moe-'));
     const wanted = new Map(scripts.map(script => [script.id, script]));
@@ -42,69 +42,159 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         obsolete.push(old.id);
       }
     }
+    if (verify && (obsolete.length || wanted.size)) throw Error('页面脚本校验失败');
     if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
     if (wanted.size) await api.scripting.registerContentScripts([...wanted.values()]);
   }
 
-  async function load() {
-    const {config: saved, domainLists = []} = await api.storage.local.get(['config', 'domainLists']);
-    let config;
-    let error;
-    try {
-      config = rules.validate(saved ?? rules.defaults());
-    } catch {
-      config = rules.defaults();
-      error = '配置无效，已停用站点偏好。';
+  // Keep profile rules separate from tracker blocking, including during rollback.
+  async function headers() {
+    return (await dnr.getDynamicRules()).filter(rule => rule.id < MoeTracking.id);
+  }
+
+  function sameHeaders(current, wanted) {
+    if (current.length !== wanted.length) return false;
+    const actual = new Map(current.map(rule => [rule.id, rule]));
+    // Browser APIs may reorder domains and resource types, or normalize header case.
+    function signature(rule) {
+      const c = rule.condition;
+      const sorted = list => list?.slice().sort();
+      const ops = list => list?.map(h => [h.header.toLowerCase(), h.operation, h.value]);
+      return JSON.stringify([rule.priority ?? 1, rule.action.type, c.regexFilter, c.urlFilter,
+        sorted(c.resourceTypes), sorted(c.excludedResourceTypes), sorted(c.requestDomains),
+        ops(rule.action.requestHeaders), ops(rule.action.responseHeaders)]);
     }
+    return wanted.every(rule => actual.has(rule.id) && signature(actual.get(rule.id)) === signature(rule));
+  }
+
+  async function install(plan, progress) {
+    progress.phase = 'UA、语言及隐私请求规则';
+    const current = await headers();
+    if (!sameHeaders(current, plan.headers)) {
+      if (plan.headers.length > dnr.MAX_NUMBER_OF_DYNAMIC_RULES ||
+          plan.headers.filter(r => r.condition.regexFilter).length > dnr.MAX_NUMBER_OF_REGEX_RULES) {
+        throw Error('网络规则超限');
+      }
+      // Updating DNR is atomic. If rejected, the old scripts are still untouched.
+      await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
+      if (!sameHeaders(await headers(), plan.headers)) throw Error('网络规则校验失败');
+    }
+    progress.phase = '页面指纹';
+    await syncScripts(plan.scripts);
+    await syncScripts(plan.scripts, true);
+  }
+
+  // Retain small references to authorized lists, not a second copy of their contents.
+  async function references(items) {
+    return Promise.all(items.map(async ({name, group, compiled, text}) => {
+      const bytes = new TextEncoder().encode(compiled ?? text);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return {name, group, digest: btoa(String.fromCharCode(...new Uint8Array(digest)))};
+    }));
+  }
+
+  async function prepare(config, domainLists) {
     const granted = await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
-    let lists = null, snapshot;
-    let plan = {active: []};
-    let phase = '页面指纹';
+    let partial = config.rules.some((rule, i) => rule.group !== 'native' && !granted[i]);
+    const items = [];
+    for (const item of MoeLists.validate(domainLists, context?.lists?.items)) {
+      if (await api.permissions.contains({origins: MoeLists.permissions(item)})) {
+        items.push(item);
+        granted.push(true);
+      } else partial = true;
+    }
+    const enabled = items.length || config.rules.some(r => r.group !== 'native');
+    const protection = partial ? 'partial' : enabled ? 'normal' : 'idle';
+    const snapshot = JSON.stringify([config, granted, protection, items.map(({name, group, text, compiled}) =>
+      [name, group, text, compiled])]);
+    return {config, granted, items, snapshot, protection};
+  }
+
+  async function activate(next, progress) {
+    const {config, granted, items} = next;
+    if (items.length) {
+      const previous = context?.lists;
+      const boundaries = JSON.stringify(config.rules.map(({host, match}) => [host, match]));
+      const reusable = previous?.boundaries === boundaries && previous.items.length === items.length
+        && items.every((item, i) => item.text === previous.items[i].text &&
+          item.compiled === previous.items[i].compiled);
+      next.lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
+    }
+    const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);
+    const plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, next.lists);
+    await install(plan, progress);
+    next.active = plan.active;
+  }
+
+  async function restore(verified) {
+    // Re-read after failure: permissions or scope may have changed mid-update.
+    const {config: saved, domainLists = []} = await api.storage.local.get(['config', 'domainLists']);
+    const source = rules.validate(saved ?? rules.defaults());
+    const old = rules.validate(verified.config);
+    const key = rule => rule.match + ':' + rule.host;
+    const prior = new Map(old.rules.map((rule, i) => [key(rule), verified.granted[i] && rule]));
+    // Keep new exceptions as boundaries, never revive a deleted rule or a site set to native.
+    old.rules = source.rules.map(({match, host, group}) =>
+      (group !== 'native' && prior.get(key({match, host}))) || {match, host, group: 'native'});
+    // Corrupt/replaced lists must not disable unrelated manual preferences.
+    const candidates = Array.isArray(domainLists) ? domainLists.slice(0, 24).filter(item =>
+      item && typeof (item.compiled ?? item.text) === 'string') : [];
+    const refs = await references(candidates);
+    const items = verified.refs.flatMap(({name, digest, group}) => {
+      const index = refs.findIndex(item => item.name === name && item.digest === digest);
+      return index < 0 ? [] : [{...candidates[index], group}];
+    });
+    const previous = await prepare(old, items);
+    if (!previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
+      throw Error('无可恢复规则');
+    }
+    await activate(previous, {});
+    // Trim deleted scopes from the recovery record too, without overwriting
+    // the requested settings or re-granting access to any host.
+    await checkpoint(previous, await references(previous.items), verified);
+    return previous;
+  }
+
+  async function checkpoint({config, granted}, refs, verified) {
+    const value = {config, granted, refs};
+    if (JSON.stringify(verified) !== JSON.stringify(value)) {
+      await api.storage.local.set({verifiedProfiles: value});
+    }
+  }
+
+  async function load() {
+    let verified;
+    const progress = {phase: '站点配置'};
     try {
-      const items = [];
-      if (domainLists.length) {
-        for (const item of MoeLists.validate(domainLists, context?.lists?.items)) {
-          if (await api.permissions.contains({origins: MoeLists.permissions(item)})) {
-            items.push(item);
-            granted.push(true);
-          }
-        }
-        // A storage notification and the UI refresh often arrive together.
-        // Avoid registering or re-indexing an unchanged large set twice.
-        snapshot = JSON.stringify([config, granted, items.map(({name, group, text, compiled}) =>
-          [name, group, text, compiled])]);
-        if (!error && context?.snapshot === snapshot && !context.error) return;
-        // The lookup tables contain list positions, independent of profiles.
-        // Reuse them only when the manual boundaries and ordered text match.
-        const previous = context?.lists;
-        const boundaries = JSON.stringify(config.rules.map(({host, match}) => [host, match]));
-        const reusable = previous?.boundaries === boundaries && previous.items.length === items.length
-          && items.every((item, i) => item.text === previous.items[i].text &&
-            item.compiled === previous.items[i].compiled);
-        lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
-      }
-      const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);
-      plan = MoeProfiles.plan(config, granted, globalThis.navigator?.userAgent ?? '', seeds, lists);
-      await syncScripts(plan.scripts);
-      phase = 'UA、语言及隐私请求规则';
-      const current = await dnr.getDynamicRules();
-      if (current.length || plan.headers.length) {
-        await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
-      }
+      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles']);
+      verified = data.verifiedProfiles;
+      const config = rules.validate(data.config ?? rules.defaults());
+      const next = await prepare(config, data.domainLists ?? []);
+      if (next.items.length && context?.snapshot === next.snapshot && !context.error) return;
+      const refs = await references(next.items);
+      await activate(next, progress);
+      progress.phase = '恢复记录';
+      await checkpoint(next, refs, verified);
+      context = next;
     } catch {
-      // Registration and DNR are distinct APIs. Do not leave only one half of a
-      // profile active when a browser rejects a rule or a quota is exhausted.
-      error = phase + '加载失败，已停用指纹与网络规则。请检查权限和规则数量。';
-      const cleanup = await Promise.allSettled([syncScripts([]), (async () => {
-        const old = await dnr.getDynamicRules();
-        if (old.length) await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});
-      })()]);
-      if (cleanup.some(item => item.status === 'rejected')) {
-        error = '旧规则可能仍在生效，请停用扩展后重试。';
+      const error = progress.phase + '加载失败。';
+      try {
+        if (!verified) throw Error();
+        const previous = await restore(verified);
+        context = {...previous, protection: 'partial', recovered: true,
+          error: error + '已恢复仍获授权的旧偏好。请检查权限、规则数量并重新保存。'};
+      } catch {
+        const cleanup = await Promise.allSettled([syncScripts([]), (async () => {
+          const old = await headers();
+          if (old.length) await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id)});
+        })()]);
+        const stale = cleanup.some(item => item.status === 'rejected');
+        context = {config: rules.defaults(), granted: [], active: [], protection: 'failed',
+          error: error + (stale ? '旧规则可能仍在生效，请停用扩展后重试。' :
+            '站点保护已停用。请检查权限和规则数量。')};
       }
     }
-    context = {config, granted, lists, snapshot, error, active: plan.active};
   }
 
   // Executed in the top frame's isolated world. Never send the ruleset to the page.
@@ -139,13 +229,14 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     return true;
   }
 
-  async function apply(tab, cleanup = false) {
+  async function apply(tab, cleanup = false, inspectOnly = false) {
     const {config, granted, error} = context;
     const state = {fontApplied: false, languageReady: false, fingerprintReady: false, error};
     let font;
     let hostname;
     if (/^https?:\/\//.test(tab.url ?? '')) {
       hostname = new URL(tab.url).hostname;
+      state.host = hostname;
       const listIndex = context.lists?.lookup(hostname.replace(/\.$/, ''));
       const item = context.lists?.items[listIndex];
       const fallback = item ? {group: item.group, match: 'list', host: hostname} : null;
@@ -167,6 +258,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         }
       }
     }
+    if (inspectOnly) return state;
     if (font) {
       try {
         const [result] = await api.scripting.executeScript({
@@ -191,6 +283,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
   }
 
   async function rtc(mode) {
+    const {rtcIntent} = await api.storage.local.get('rtcIntent');
     const permission = await api.permissions.contains({permissions: ['privacy']});
     const network = permission && api.privacy?.network;
     const policy = network?.webRTCIPHandlingPolicy;
@@ -198,8 +291,10 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (!policy) {
       if (mode) throw new Error('请先授权扩展管理隐私设置。');
       return {mode: 'native', controlled: false, policy: '', level: 'permission_required',
+        external: false, interrupted: Boolean(rtcIntent && rtcIntent !== 'native'), peerEnabled: null,
         canDisable: typeof api.runtime.getBrowserInfo === 'function'};
     }
+    watchRTC();
     if (mode) {
       if (!['native', 'off', 'limit'].includes(mode)) throw new Error('未知的 WebRTC 模式。');
       if (mode !== 'native') {
@@ -227,20 +322,50 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (mode && (effective !== mode || (ours(p) && ours(c)))) {
       throw new Error('设置未完全生效，请检查浏览器权限后重试。');
     }
+    if (mode || (!rtcIntent && effective !== 'native')) {
+      await api.storage.local.set({rtcIntent: effective});
+    }
+    const levels = [p.levelOfControl, c?.levelOfControl];
+    const external = levels.find(level => ['controlled_by_other_extensions', 'not_controllable'].includes(level));
     return {
-      mode: effective,
+      mode: effective, external: Boolean(external), policyLevel: p.levelOfControl,
+      peerLevel: c?.levelOfControl, peerEnabled: c?.value ?? null,
+      interrupted: Boolean(!mode && rtcIntent && rtcIntent !== 'native' && rtcIntent !== effective),
       controlled: ours(p) || ours(c), canDisable: Boolean(peer),
-      level: off ? c.levelOfControl : p.levelOfControl, policy: p.value,
+      level: external || (off ? c.levelOfControl : p.levelOfControl), policy: p.value,
     };
+  }
+
+  // The badge summarizes extension registrations globally, not the active site's traffic.
+  async function badge(state) {
+    state.tracking = await MoeTracking.sync(api);
+    let protection = context?.protection ?? 'failed';
+    if (protection === 'idle' && (state.rtc.controlled || state.tracking.active)) protection = 'normal';
+    if (protection !== 'failed' &&
+        (state.tracking.error || state.rtc.interrupted || state.rtc.external || state.rtc.level === 'unavailable')) protection = 'partial';
+    state.protection = protection;
+    state.recovered = Boolean(context?.recovered);
+    const [text, color, title] = {
+      idle: ['', '#666666', '未启用保护规则'],
+      normal: ['OK', '#167455', '已配置的保护规则已就绪'],
+      partial: ['!', '#9b5700', '部分保护需检查'],
+      failed: ['×', '#b62236', '站点保护加载失败'],
+    }[protection];
+    if (api.action) await Promise.allSettled([
+      api.action.setBadgeText({text}), api.action.setBadgeBackgroundColor({color}),
+      api.action.setTitle({title: 'MoeMask · ' + title}),
+    ]);
   }
 
   async function respond(message) {
     const state = {fontApplied: false, languageReady: false, fingerprintReady: false};
     try {
       if (message.type === 'refresh') Object.assign(state, await sync(message.tabId));
-      else if (Number.isInteger(message.tabId)) {
+      else {
         if (!context) await load();
-        Object.assign(state, await apply(await api.tabs.get(message.tabId)));
+        if (Number.isInteger(message.tabId)) {
+          Object.assign(state, await apply(await api.tabs.get(message.tabId), false, message.inspectOnly === true));
+        }
       }
       state.error ||= context?.error;
     } catch {
@@ -254,6 +379,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
         mode: 'native', controlled: false, canDisable: false, level: 'unavailable', policy: '',
       }));
     }
+    await badge(state);
     return state;
   }
 
@@ -261,7 +387,7 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     if (sender.id !== api.runtime.id) return;
     if (message.type === 'resumeFont' && sender.tab && sender.frameId === 0) {
       enqueue(async () => {
-        if (!context) await load();
+        if (!context) await respond({type: 'status'});
         await apply(await api.tabs.get(sender.tab.id));
       });
       return;
@@ -271,18 +397,29 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'co
     enqueue(() => respond(message)).then(reply);
     return true;
   });
-  const refresh = () => { enqueue(() => sync()); };
+  const refresh = () => { enqueue(() => respond({type: 'refresh'})); };
+  const changedRTC = () => { enqueue(() => respond({type: 'status'})); };
+  function watchRTC() {
+    const network = api.privacy?.network;
+    for (const setting of [network?.webRTCIPHandlingPolicy, network?.peerConnectionEnabled]) {
+      const event = setting?.onChange;
+      if (event && !event.hasListener?.(changedRTC)) event.addListener(changedRTC);
+    }
+  }
+  watchRTC();
   api.runtime.onInstalled.addListener(refresh);
   api.runtime.onStartup.addListener(refresh);
   api.permissions.onAdded.addListener(refresh);
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists)) refresh();
+    if (area !== 'local') return;
+    if (changes.config || changes.domainLists) refresh();
+    else if (changes.tracking) enqueue(() => respond({type: 'status'}));
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {
     if (change.status !== 'complete' || !/^https?:\/\//.test(tab.url ?? '')) return;
     enqueue(async () => {
-      if (!context) await load();
+      if (!context) await respond({type: 'status'});
       await apply(tab);
     });
   });

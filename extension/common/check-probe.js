@@ -13,8 +13,10 @@ globalThis.MoeProbe = async function measure(expectedOrigin) {
       const value = getter();
       if (typeof value === 'string') return value.slice(0, 512);
       if (Number.isFinite(value)) return String(value);
-    } catch { /* Browser privacy settings and site scripts can restrict individual getters. */ }
-    return '';
+    } catch (error) {
+      return failure(error) === 'denied' ? '访问被拒' : '读取失败';
+    }
+    return '接口不可用';
   }
 
   const values = {
@@ -43,10 +45,14 @@ globalThis.MoeProbe = async function measure(expectedOrigin) {
         values.arch = read(() => high.architecture);
         values.bits = read(() => high.bitness);
         values.platformVersion = read(() => high.platformVersion);
-        values.entropy = values.arch || values.bits || values.platformVersion ? '返回数据' : '未返回请求字段';
+        values.entropy = [values.arch, values.bits, values.platformVersion].some(
+          value => value && !['接口不可用', '访问被拒', '读取失败'].includes(value)) ?
+          '返回数据' : '未返回请求字段';
       }
     }
-  } catch { /* Do not send an arbitrary website error back to the report. */ }
+  } catch (error) {
+    values[values.uaData ? 'entropy' : 'uaData'] = failure(error) === 'denied' ? '访问被拒' : '读取失败';
+  }
 
   // FNV-1a is only a short checksum for comparing two local samples.
   function checksum(bytes) {

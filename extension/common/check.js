@@ -71,12 +71,52 @@ globalThis.MoeCheck = (() => {
     return clean(main.result);
   }
 
-  return {fields, hints, samples, clean, authorized, inspect};
+  // Never pass profile data to MAIN. A registered rule can predate the current
+  // document, and a site can tamper with a JS reading, so report both separately.
+  async function settings(api, target, browserUA) {
+    const state = await api.runtime.sendMessage({type: 'status', tabId: target.id, inspectOnly: true});
+    const host = new URL(target.origin).hostname;
+    if (state?.host !== host) throw new Error('Site changed');
+    const saved = await api.storage.local.get('config');
+    const config = MoeRules.validate(saved.config ?? MoeRules.defaults());
+    const fallback = state.list?.host === host ? {host, match: 'list', group: state.list.group} : null;
+    const profile = MoeRules.resolve(config, host, fallback);
+    const identity = MoeRules.identity(profile.ua, profile.os, browserUA);
+    const expected = {
+      ua: identity?.ua, platform: identity?.platform, oscpu: identity?.oscpu,
+      screen: profile.screen && MoeRules.fingerprints.screen[profile.screen],
+      language: profile.language, timezone: profile.timezone, cpu: profile.cpu,
+      memory: profile.memory, touch: profile.touch,
+    };
+    const headers = [];
+    if (identity) headers.push('替换 UA');
+    if (profile.language) headers.push('语言 ' + profile.language);
+    if (profile.hints || MoeRules.linkedHints(profile, identity)) headers.push('限制设备提示');
+    const requested = headers.length || Object.values(expected).some(Boolean) ||
+      profile.canvas || profile.webgl || profile.audio || profile.workers || profile.resources ||
+      ['same', 'block'].includes(profile.frames);
+    const registration = state.error || (state.fingerprintReady ? '已注册，修改后需刷新网站' :
+      requested ? '未就绪' : '未启用指纹规则');
+    const group = profile.group === 'native' ? '原生' : config.groups[profile.group].name;
+    return {profile, expected, summary: [
+      ['配置目标', group + (profile.rule?.match === 'list' ? ' · 规则集' : '')],
+      ['规则状态', registration],
+      ['请求头预期', headers.join(' · ') || '保留原生值'],
+    ]};
+  }
+
+  function compare(actual, expected) {
+    if (!expected) return '';
+    if (!actual || ['访问被拒', '读取失败', '接口不可用'].includes(actual)) return '未验证';
+    return actual === expected ? '读数相符' : '读数不符';
+  }
+
+  return {fields, hints, samples, clean, authorized, inspect, settings, compare};
 })();
 
 if (typeof document !== 'undefined') (() => {
   const api = globalThis.browser ?? chrome;
-  const {fields, hints, samples, authorized, inspect} = MoeCheck;
+  const {fields, hints, samples, authorized, inspect, settings, compare} = MoeCheck;
   const $ = id => document.getElementById(id);
   const selector = $('target');
   const targets = new Map();
@@ -90,16 +130,27 @@ if (typeof document !== 'undefined') (() => {
     return item;
   }
 
-  function row(label, value) {
+  function row(label, value, expected) {
     const item = document.createElement('div');
-    item.append(node('dt', label), node('dd', value || '未读到'));
+    const reading = node('dd', value || '未读到');
+    const match = compare(value, expected);
+    if (match) reading.append(node('small', match + ' · 目标 ' + expected, match === '读数不符' ? 'mismatch' : ''));
+    item.append(node('dt', label), reading);
     return item;
   }
 
-  function show(report, target) {
+  function show(report, target, plan) {
+    const summary = plan?.summary ?? [['配置目标', target ? '规则状态未能读取' : '扩展本地环境，未应用站点偏好']];
+    $('scopeValues').replaceChildren(...summary.map(([label, value]) => row(label, value)));
+    $('readingsLabel').textContent = target ? '网站顶层页面实测' : '扩展本地实测';
+    const differences = Object.entries(plan?.expected ?? {})
+      .filter(([key, value]) => compare(report.values[key], value) === '读数不符');
+    $('comparison').hidden = !differences.length;
+    $('comparison').textContent = differences.length ? differences.length +
+      ' 项实测与目标不符。请刷新网站后重新检测，并检查授权和其他扩展。' : '';
     $('source').textContent = target ? target.origin : '扩展本地环境';
     for (const [box, labels] of [['values', fields], ['hints', hints]]) {
-      $(box).replaceChildren(...Object.entries(labels).map(([key, name]) => row(name, report.values[key])));
+      $(box).replaceChildren(...Object.entries(labels).map(([key, name]) => row(name, report.values[key], plan?.expected[key])));
     }
     $('samples').replaceChildren(...Object.entries(samples).map(([key, [name, method]]) => {
       const {state, style, readings} = report[key];
@@ -111,6 +162,7 @@ if (typeof document !== 'undefined') (() => {
       const list = node('dl', '');
       list.append(row('第一次', readings[0]), row('第二次', readings[1]));
       card.append(title, node('p', method), list);
+      if (plan) card.append(node('p', '目标 · ' + MoeRules.protections[key][plan.profile[key]]));
       return card;
     }));
     $('about').open = false;
@@ -120,7 +172,7 @@ if (typeof document !== 'undefined') (() => {
 
   function reset() {
     $('report').hidden = $('clearCheck').hidden = true;
-    for (const id of ['samples', 'source', 'values', 'hints', 'status']) $(id).replaceChildren();
+    for (const id of ['scopeValues', 'comparison', 'readingsLabel', 'samples', 'source', 'values', 'hints', 'status']) $(id).replaceChildren();
     $('status').className = '';
     $('runCheck').textContent = '开始检测';
   }
@@ -172,8 +224,9 @@ if (typeof document !== 'undefined') (() => {
     let timer;
     try {
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
-      const report = await Promise.race([inspect(api, target), timeout]);
-      show(report, target);
+      const plan = target ? settings(api, target, navigator.userAgent).catch(() => null) : null;
+      const [report, config] = await Promise.race([Promise.all([inspect(api, target), plan]), timeout]);
+      show(report, target, config);
       $('status').textContent = target ? '检测完成。以下读数来自网站环境，可能被页面修改。' : '检测完成。以下为扩展本地读数。';
     } catch {
       $('status').className = 'error';

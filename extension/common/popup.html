@@ -24,6 +24,11 @@
   </header>
   <main>
     <a id="newVersion" target="_blank" rel="noopener noreferrer" hidden></a>
+    <div class="row health" role="status" aria-label="全局规则状态">
+      <span id="protection" class="badge">正在读取规则状态</span>
+      <span id="trackingState" class="badge" hidden></span>
+    </div>
+    <div id="notice" role="status" hidden></div>
     <section class="card">
       <div class="row">
         <h1 id="host" dir="ltr">当前网站</h1>
@@ -36,6 +41,7 @@
           <button data-group="personal">日常</button>
           <button data-group="reading">阅读</button>
         </div>
+        <p>切换分组会保留本站登录、Cookie 和本地数据。</p>
         <dl>
           <div>
             <dt><svg viewBox="0 0 24 24"><path d="M4 19 10 5l6 14M6 14h8m6-4v9m0-7c-5-4-7 8 0 5"/></svg>网页字体</dt>
@@ -63,7 +69,6 @@
         </div>
       </div>
     </section>
-    <div id="notice" role="status" hidden></div>
     <section id="rtc"></section>
   </main>
 </body>

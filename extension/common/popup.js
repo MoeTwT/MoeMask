@@ -32,7 +32,7 @@
   function showFingerprint(ready) {
     const {count, values, identity} = describe(choice);
     $('fingerprintState').textContent = !count ? '原生' :
-      count + ' 项 · ' + (ready ? '已注册，刷新生效' : '未就绪');
+      count + ' 项 · ' + (ready ? '已注册，刷新后验证' : '未就绪');
     const rows = Object.entries(fingerprintLabels).map(([key, name]) => {
       const row = node('div');
       const overridden = choice.rule && Object.hasOwn(choice.rule, key);
@@ -76,6 +76,12 @@
   async function render(type) {
     const state = await sync(type, tabId);
     if (!host) return;
+    if (state.host && state.host.replace(/\.$/, '') !== host) {
+      $('sitePanel').hidden = true;
+      $('siteState').textContent = '页面已变更';
+      $('ruleHint').textContent = '请重新打开扩展，检查当前站点。';
+      return;
+    }
     config = await read();
     const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
     choice = MoeRules.resolve(config, host, source && {group: source.group, match: 'list', host});
@@ -97,7 +103,7 @@
     $('fontState').textContent = font ? MoeRules.fonts[font] +
       (state.fontApplied ? ' · 已应用' : ' · 未应用') : '原生';
     $('languageState').textContent = language ? language +
-      (state.languageReady ? ' · 刷新生效' : ' · 未就绪') : '原生';
+      (state.languageReady ? ' · 已注册，刷新后验证' : ' · 未就绪') : '原生';
     showFingerprint(state.fingerprintReady);
     showGuard(state.fingerprintReady && !state.error, permitted);
     $('resetSite').hidden = !exact;

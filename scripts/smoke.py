@@ -72,11 +72,15 @@ class Probe(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def install(browser, package, folder, *, grant_test_site=False):
+def install(browser, package, folder, *, grant_test_site=False, grant_tracking=False):
     with ZipFile(package) as zip_file:
         zip_file.extractall(folder)
     manifest = json.loads((folder / 'manifest.json').read_text())
     if browser == 'chrome':
+        if grant_tracking:
+            # Disposable automation profile for the explicit all-sites opt-in only.
+            manifest['host_permissions'] = manifest.pop('optional_host_permissions')
+            (folder / 'manifest.json').write_text(json.dumps(manifest))
         if grant_test_site:
             # Chrome cannot confirm native permission prompts headlessly. Use an
             # additional throwaway copy with only the loopback test site granted.
@@ -413,6 +417,52 @@ def domain_lists(driver, url, server):
     print('Apex, nested subdomain and independent asset headers passed', flush=True)
 
 
+def check_tracking(driver, url, server):
+    wait = WebDriverWait(driver, 10)
+    driver.get(url + '/options.html')
+    element = lambda key: driver.find_element('id', key)
+    wait.until(lambda d: element('toggleTracking').is_enabled())
+    assert element('trackingState').text == '已关闭'
+    driver.find_element('css selector', '#trackingEdit summary').click()
+    element('trackingTargets').send_keys('assets.test')
+
+    def change(button, expected):
+        element(button).click()
+        wait.until(lambda d: element(button).is_enabled())
+        assert element('trackingState').text == expected, element('trackingMessage').text
+        assert 'error' not in element('trackingMessage').get_attribute('class'), element('trackingMessage').text
+
+    def request(host, allowed):
+        driver.get('http://%s:%d/' % (host, server.server_port))
+        assert driver.execute_script('return !!window.first'), 'direct navigation blocked'
+        server.asset = None
+        result = driver.execute_async_script("""
+          const done = arguments[0];
+          fetch('http://s1.assets.test:' + location.port + '/asset', {mode:'no-cors'})
+            .then(() => done(true)).catch(() => done(false));
+        """)
+        assert result == allowed and bool(server.asset) == allowed, (host, result, server.asset)
+
+    change('saveTracking', '已关闭')
+    change('toggleTracking', '已开启')
+    request('a.b.portal.test', False)
+    request('s1.assets.test', True)
+    driver.get(url + '/options.html')
+    wait.until(lambda d: element('toggleTracking').is_enabled())
+    driver.find_element('css selector', '#trackingEdit summary').click()
+    element('trackingExceptions').send_keys('portal.test')
+    change('saveTracking', '已开启')
+    request('a.b.portal.test', True)
+    driver.get(url + '/options.html')
+    wait.until(lambda d: element('toggleTracking').is_enabled())
+    driver.find_element('css selector', '#trackingEdit summary').click()
+    element('trackingExceptions').clear()
+    change('saveTracking', '已开启')
+    change('toggleTracking', '已关闭')
+    request('a.b.portal.test', True)
+    print('Third-party blocking, direct access, first-party fetch, exception and disable passed', flush=True)
+
+
 def read_frame(driver):
     return driver.execute_async_script("""
       const done = arguments[0], child = document.createElement('iframe');
@@ -614,4 +664,7 @@ if __name__ == '__main__':
                 with TemporaryDirectory() as tmp:
                     with install(name, package, Path(tmp), grant_test_site=True) as (driver, url):
                         functional(driver, url, probe)
+            with TemporaryDirectory() as tmp:
+                with install(name, package, Path(tmp), grant_tracking=True) as (driver, url):
+                    check_tracking(driver, url, probe)
         probe.shutdown()

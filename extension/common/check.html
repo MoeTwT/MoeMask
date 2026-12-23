@@ -7,6 +7,8 @@
   <title>指纹检测 · MoeMask</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="check.css">
+  <script defer src="psl.js"></script>
+  <script defer src="rules.js"></script>
   <script defer src="check-probe.js"></script>
   <script defer src="check.js"></script>
 </head>
@@ -43,13 +45,19 @@
     </div>
     <div id="report" hidden>
       <div class="row">
-        <h2>重复采样</h2>
+        <h2>检测范围</h2>
         <strong id="source"></strong>
       </div>
+      <section class="card environment coverage">
+        <dl id="scopeValues"></dl>
+        <p>服务器收到的请求头未验证。未检测同源或跨源 iframe、Worker、跨站样本复用情况及实际网络出口。</p>
+      </section>
+      <h2>重复采样</h2>
       <div id="samples"></div>
       <p>结果来自本次检测中的两次独立采样。摘要一致只表示这两次结果相同，无法据此判断是否匿名。不可用也可能是浏览器或设备不支持。</p>
       <section class="card environment">
-        <h2>环境读数</h2>
+        <h2>环境读数 <small id="readingsLabel"></small></h2>
+        <p id="comparison" hidden></p>
         <dl id="values"></dl>
         <h2>客户端提示 <small>Client Hints</small></h2>
         <dl id="hints"></dl>

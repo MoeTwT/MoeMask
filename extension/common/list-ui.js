@@ -4,6 +4,16 @@
   const {api, $, read, node} = MoeUI;
   const {source, parse, validate, permissions, all, maxBytes, displayName, onlinePrefix} = MoeLists;
   let items = [], snapshot, preview, busy = false;
+  let config, deps = [], grants = [];
+  const broad = node('details');
+  const impact = node('div', '', 'preview');
+  impact.id = 'listImpact';
+  impact.setAttribute('aria-live', 'polite');
+  $('listScope').after(broad, impact);
+  const review = node('button', '检查并收回多余授权', 'link');
+  review.onclick = () => MoeAccess.review();
+  review.hidden = true;
+  $('listStatus').after(review);
 
   function status(message, error = false) {
     $('listStatus').classList.toggle('error', error);
@@ -30,6 +40,8 @@
 
   function reset() {
     preview = null;
+    broad.replaceChildren();
+    impact.replaceChildren();
     status('');
     $('listPreview').hidden = true;
     $('listFilter').value = '';
@@ -83,23 +95,69 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  function showPreview(name, result) {
-    preview = {name, text: result.text, compiled: result.compiled};
-    const replace = items.some(item => item.name === name);
-    $('listSummary').textContent = displayName(name) + ' · ' + result.count.toLocaleString() + ' 条 · 跳过 ' +
-      result.skipped + ' 条 · 重复 ' + result.duplicates + ' 条' + (replace ? ' · 将替换同名规则集' : '');
-    const scope = permissions(preview) === all ?
+  function details(title, entries) {
+    const box = node('details');
+    box.append(node('summary', title + ' · ' + entries.length), node('p', entries.join('、')));
+    impact.append(box);
+  }
+
+  function showImpact() {
+    if (!preview) return;
+    impact.replaceChildren();
+    const empty = !preview.count;
+    $('applyList').disabled = $('exportList').disabled = empty;
+    if (empty) {
+      $('listScope').textContent = '已跳过所有条目，请逐项选择需要保留的域名。';
+      return;
+    }
+    const requested = permissions(preview);
+    const {added, activated} = MoeLists.impact(deps, grants, requested);
+    $('listScope').textContent = (requested === all ?
       '超过 80 条，需要授权所有 HTTP 和 HTTPS 网站。仅对匹配目标应用规则。' :
-      '需要授予列表内网站的 HTTP 和 HTTPS 访问权限。';
-    $('listScope').textContent = scope + (result.broad.length ?
-      '含 ' + result.broad.length + ' 个公共后缀或托管域，例如 ' + result.broad.slice(0, 4).join('、') + '，将覆盖其下各站点。' : '') +
-      '下方显示前 80 条匹配结果。';
-    sample();
-    $('listPreview').hidden = false;
+      '仅请求列表内网站的 HTTP 和 HTTPS 访问权限。') + '下方显示前 80 条匹配结果。';
+    if (added.length) details('需新增的网站权限', added);
+    else impact.append(node('p', '当前授权已覆盖本次申请。'));
+    if (activated.length) details('授权可能同时恢复以下项目', activated);
+    const group = $('listGroup').value;
+    const conflicts = MoeLists.overlaps(preview, [...config.rules, ...items.filter(item => item.name !== preview.name)]
+      .filter(item => item.group !== group));
+    if (conflicts.length) {
+      details('与其他分组或原生规则重叠', conflicts.map(item =>
+        (item.host ? MoeUI.ruleName(item) : displayName(item.name)) + '（' + (config.groups[item.group]?.name ?? '原生') + '）'));
+      impact.append(node('p', '手动规则优先。列表之间先匹配精确域名，再匹配最具体的后缀，同等范围以新应用的为准。'));
+    }
+  }
+
+  function showPreview(name, result, saved = false) {
+    const replace = items.some(item => item.name === name);
+    const choices = node('select');
+    choices.multiple = true;
+    choices.size = Math.min(result.broad.length, 6) || 1;
+    broad.replaceChildren();
+    broad.hidden = !result.broad.length;
+    broad.open = false;
+    if (result.broad.length) {
+      const label = node('label', '仅保留选中的后缀，含其下所有网站。使用 Ctrl 或 ⌘ 可多选。');
+      for (const host of result.broad) choices.add(new Option(host, host, false, saved));
+      label.append(choices);
+      broad.append(node('summary', '公共后缀或托管域 · ' + result.broad.length +
+        (saved ? ' 个，沿用已保存范围' : ' 个，默认全部跳过')), label);
+    }
+    function recalculate() {
+      const selected = new Set(Array.from(choices.selectedOptions, option => option.value));
+      preview = {name, ...MoeLists.selectBroad(result, selected)};
+      $('listSummary').textContent = displayName(name) + ' · 保留 ' + preview.count.toLocaleString() +
+        ' 条 · 跳过 ' + preview.skipped + ' 条 · 重复 ' + preview.duplicates + ' 条' +
+        (replace ? ' · 将替换同名规则集' : '');
+      showImpact();
+      sample();
+      $('listPreview').hidden = false;
+    }
+    choices.onchange = recalculate;
+    recalculate();
   }
 
   async function load() {
-    reset();
     reset();
     const remote = $('listSource').value === 'meta';
     if (!remote) {
@@ -113,8 +171,11 @@
         parse(new TextDecoder('utf-8', {fatal: true}).decode(data)));
     } else {
       const url = source($('category').value);
-      const granted = await api.permissions.request({origins: ['https://raw.githubusercontent.com/*']});
+      const origins = ['https://raw.githubusercontent.com/*'];
+      if (!MoeAccess.confirmGrant(origins)) return;
+      const granted = await api.permissions.request({origins});
       if (!granted) throw Error('没有下载权限，可改用本地文件。');
+      review.hidden = false;
       status('正在下载域名列表…');
       let response;
       try {
@@ -136,6 +197,7 @@
         }
         text += decoder.decode(value, {stream: true});
       }
+      ({origins: grants = []} = await api.permissions.getAll());
       showPreview(onlinePrefix + url.split('/').pop().slice(0, -5), parse(text + decoder.decode()));
     }
     status('请核对列表和分组，再授权应用。');
@@ -145,17 +207,29 @@
     return (await api.storage.local.get('domainLists')).domainLists ?? [];
   }
 
-  async function commit(next) {
-    const packed = MoeLists.serialize(validate(next, items));
+  // Storage implementations can reorder object keys when reading back.
+  function listKey(rows) {
+    return JSON.stringify(rows.map(({name, group, text, compiled}) => [name, group, text, compiled]));
+  }
+
+  async function commit(packed, deleting = false) {
     const previous = await saved();
-    if (JSON.stringify(previous) !== snapshot) throw Error('规则集已在其他页面更改，请刷新后重试。');
+    if (listKey(previous) !== snapshot) throw Error('规则集已在其他页面更改，请刷新后重试。');
     status('正在应用规则集，大型列表在 Chrome 中可能需要一分钟，请勿关闭设置页…');
+    review.hidden = false;
     await api.storage.local.set({domainLists: packed});
     const state = await api.runtime.sendMessage({type: 'refresh'}).catch(() => null);
     if (!state || state.error) {
+      if (deleting || listKey(await saved()) !== listKey(packed)) {
+        reset();
+        $('listPanel').hidden = true;
+        await render();
+        throw Error(state?.error || '规则集已更改，无法确认生效状态。请刷新后检查。');
+      }
       await api.storage.local.set({domainLists: previous});
       const restored = await api.runtime.sendMessage({type: 'refresh'});
-      throw Error(restored.error || '应用失败，已恢复之前的规则集。请减少规则数量后重试。');
+      await render();
+      throw Error(restored.error || '应用失败，已恢复之前的规则集。请核对多余授权。');
     }
     reset();
     $('listPanel').hidden = true;
@@ -166,18 +240,27 @@
   async function apply() {
     const {name, compiled, text} = preview;
     const item = {name, group: $('listGroup').value, ...(compiled ? {compiled} : {text})};
-    if (!await api.permissions.request({origins: permissions(preview)})) throw Error('没有获得授权，未更改规则集。');
-    await commit([...items.filter(old => old.name !== item.name), item]);
+    const checked = validate([...items.filter(old => old.name !== item.name), item], items);
+    const origins = permissions(preview);
+    if (!MoeAccess.confirmGrant(origins)) return;
+    if (!await api.permissions.request({origins})) throw Error('没有获得授权，未更改规则集。');
+    review.hidden = false;
+    await commit(MoeLists.serialize(checked));
   }
 
   async function render() {
-    const {groups} = await read();
+    config = await read();
+    const {groups} = config;
     const group = $('listGroup').value;
     $('listGroup').replaceChildren(...Object.entries(groups).map(([id, item]) => new Option(item.name, id)));
     if (group) $('listGroup').value = group;
     const raw = await saved();
     items = validate(raw, items);
-    snapshot = JSON.stringify(raw);
+    snapshot = listKey(raw);
+    const {tracking} = await api.storage.local.get('tracking');
+    deps = MoeLists.dependencies(config.rules, items, tracking?.enabled);
+    ({origins: grants = []} = await api.permissions.getAll());
+    showImpact();
     $('listCount').textContent = items.length;
     $('listRows').replaceChildren();
     for (const item of items) {
@@ -196,12 +279,12 @@
         if ($('listSource').value === 'meta') $('category').value = item.name.slice(onlinePrefix.length);
         showSource();
         showPreview(item.name, item.compiled ?
-          MoeLists.binaryPreview(MoeCompiled.bytes(item.compiled)) : parse(item.text));
+          MoeLists.binaryPreview(MoeCompiled.bytes(item.compiled)) : parse(item.text), true);
         status('当前为已保存的内容。重新加载预览可更新列表。');
         $('listPanel').scrollIntoView({block: 'nearest'});
       }), button('导出 .mmr', () => download(item)), button('删除', () => {
         if (confirm('删除规则集「' + displayName(item.name) + '」？浏览器授权将保留。')) {
-          return commit(items.filter(other => other !== item));
+          return commit(MoeLists.serialize(items.filter(other => other !== item)), true);
         }
       }));
       row.append(label, tools);
@@ -226,9 +309,10 @@
   $('exportList').onclick = () => run(() => download(preview));
   $('applyList').onclick = () => run(apply);
   $('listFilter').oninput = sample;
+  $('listGroup').onchange = showImpact;
   function update() { if (!busy) run(render); }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists)) update();
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking)) update();
   });
   api.permissions.onAdded.addListener(update);
   api.permissions.onRemoved.addListener(update);
