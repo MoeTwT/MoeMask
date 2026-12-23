@@ -55,6 +55,8 @@
         <button id="checkUpdate" type="button">检查更新</button>
       </div>
       <p id="updateMode"></p>
+      <label class="alerts"><input type="checkbox" id="updateAlerts" disabled>新版提醒</label>
+      <p>打开工具栏弹窗时检查 GitHub，每 24 小时最多一次。有新版时显示下载链接。关闭提醒不影响浏览器自身的更新。</p>
       <p id="updateStatus" role="status"></p>
       <div class="tools" id="downloads" hidden>
         <a id="signed" target="_blank" rel="noopener noreferrer"></a>
@@ -87,7 +89,7 @@
       <h3>哪些数据留在本机？</h3>
       <p>分组、站点规则和规则集保存在本机。指纹检测只在你点击时运行，扩展不上传或保存检测结果。导出的配置可能含有私人域名。</p>
       <h3>什么时候会联网？</h3>
-      <p>浏览器会定期向 GitHub 检查更新，可能发送扩展 ID 和版本。点击「检查更新」会读取 GitHub 上的版本清单，不上传分组或站点规则。手动加载 GeoSite 时，GitHub 会收到分类名称和网络请求。你也可以导入本地文件。</p>
+      <p>浏览器定期向 GitHub 检查更新时可能发送扩展 ID 和版本。手动检查或开启新版提醒后，扩展会读取 GitHub 上的版本清单。GitHub 可看到连接来源，扩展不上传分组或站点规则。手动加载 GeoSite 时，GitHub 会收到分类名称和网络请求。你也可以导入本地文件。</p>
       <h3>分组能隔离账号吗？</h3>
       <p>同一浏览器配置中的分组仍共享网站数据和网络出口。要隔离 Cookie 和登录状态，请使用独立的浏览器配置文件。</p>
     </section>

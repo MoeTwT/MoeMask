@@ -182,7 +182,32 @@ def check(driver, url):
     wait.until(lambda d: d.find_element('id', 'checkUpdate').is_enabled())
     assert not driver.find_element('id', 'downloads').is_displayed()
     assert '无法确认' in driver.find_element('id', 'updateStatus').text
-    print('About page and installed version verified', version, flush=True)
+    # Seed a checked version so even an opted-in popup stays offline in CI.
+    alerts = driver.find_element('id', 'updateAlerts')
+    assert not alerts.is_selected()
+    driver.execute_async_script("""
+      (globalThis.browser ?? chrome).storage.local.set({
+        updateCache: {at: Date.now(), version: '65535.0.0'}
+      }).then(arguments[0]);
+    """)
+    alerts.click()
+    wait.until(lambda d: alerts.is_enabled() and alerts.is_selected())
+    driver.get(url + '/popup.html')
+    notice = wait.until(lambda d: d.find_element('id', 'newVersion') if
+                        d.find_element('id', 'newVersion').is_displayed() else None)
+    expected = 'firefox-65535.0.0.xpi' if driver.name == 'firefox' else 'chrome-65535.0.0.zip'
+    assert notice.get_attribute('href') == (
+        'https://github.com/MoeTwT/MoeMask/releases/download/v65535.0.0/MoeMask-' + expected)
+    assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
+    driver.get(url + '/about.html')
+    wait.until(lambda d: d.find_element('id', 'updateAlerts').is_selected())
+    driver.find_element('id', 'updateAlerts').click()
+    wait.until(lambda d: d.find_element('id', 'updateAlerts').is_enabled())
+    driver.get(url + '/popup.html')
+    wait.until(lambda d: d.find_element('css selector', '[data-rtc="limit"]').is_enabled())
+    assert not driver.find_element('id', 'newVersion').is_displayed()
+    driver.get(url + '/about.html')
+    print('About page, update alerts and installed version verified', version, flush=True)
 
 
 def check_csp(driver, tag, path, directive):

@@ -37,16 +37,20 @@ globalThis.MoeUpdates = (() => {
       digest: item.getAttribute('hash_sha256')};
   }
 
-  function validate(item, firefox) {
-    const {version, link, digest} = item;
+  function downloads(version, firefox) {
     parts(version);
     const name = firefox ? 'firefox' : 'chrome';
     const prefix = release + version + '/MoeMask-' + name + '-' + version;
-    if (link !== prefix + (firefox ? '.xpi' : '.crx') ||
+    return {version, link: prefix + (firefox ? '.xpi' : '.crx'), zip: prefix + '.zip'};
+  }
+
+  function validate({version, link, digest}, firefox) {
+    const expected = downloads(version, firefox);
+    if (link !== expected.link ||
         typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) {
       throw Error('Invalid signed download metadata');
     }
-    return {version, link, zip: prefix + '.zip'};
+    return expected;
   }
 
   async function check(firefox) {
@@ -63,5 +67,24 @@ globalThis.MoeUpdates = (() => {
     return validate({version: entry.version, link: entry.update_link, digest}, true);
   }
 
-  return Object.freeze({chromeID, newer, validate, check});
+  // Explicit opt-in, independent of browser-managed updates. Store only the
+  // version and attempt time, never a URL supplied by storage.
+  async function reminder(storage, firefox, current) {
+    const {updateAlerts, updateCache} = await storage.get(['updateAlerts', 'updateCache']);
+    if (updateAlerts !== true) return;
+    const at = Date.now();
+    let version = updateCache?.version;
+    const age = at - updateCache?.at;
+    if (!(age >= 0 && age < 86400000)) {
+      // Reserve the interval before fetching in case the popup closes early.
+      await storage.set({updateCache: {at}});
+      const latest = await check(firefox);
+      if ((await storage.get('updateAlerts')).updateAlerts !== true) return;
+      version = latest.version;
+      await storage.set({updateCache: {at, version}});
+    }
+    if (version && newer(version, current)) return downloads(version, firefox);
+  }
+
+  return Object.freeze({chromeID, newer, validate, check, reminder});
 })();

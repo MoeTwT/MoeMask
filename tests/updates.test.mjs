@@ -28,3 +28,35 @@ test('only accept signed package links for the expected project, version and bro
     }
   }
 });
+
+test('popup checks require consent, throttle failures and cache only trusted version numbers', async t => {
+  const db = {};
+  const local = {get: async () => ({...db}), set: async patch => Object.assign(db, patch)};
+  const link = base + 'firefox-0.2.10.xpi';
+  const fetch = t.mock.method(globalThis, 'fetch', async (endpoint, init) => {
+    assert.equal(endpoint, 'https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.referrerPolicy, 'no-referrer');
+    return Response.json({addons: {'moemask@moetwt.github.io': {updates: [{
+      version: '0.2.10', update_link: link, update_hash: 'sha256:' + digest,
+    }]}}});
+  });
+  const check = () => MoeUpdates.reminder(local, true, '0.2.9');
+  assert.equal(await check(), undefined);
+  assert.equal(fetch.mock.callCount(), 0);
+  db.updateAlerts = true;
+  assert.equal((await check()).link, link);
+  assert.deepEqual(Object.keys(db.updateCache).sort(), ['at', 'version']);
+  db.updateCache.link = 'https://example.org/';
+  assert.equal((await check()).link, link);
+  assert.equal(await MoeUpdates.reminder(local, true, '0.2.10'), undefined);
+  assert.equal(fetch.mock.callCount(), 1);
+  db.updateAlerts = false;
+  assert.equal(await check(), undefined);
+  db.updateAlerts = true;
+  db.updateCache.at -= 86400000;
+  fetch.mock.mockImplementation(async () => { throw Error('offline'); });
+  await assert.rejects(check(), /offline/);
+  assert.equal(await check(), undefined);
+  assert.equal(fetch.mock.callCount(), 2);
+});

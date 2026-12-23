@@ -78,6 +78,8 @@ footer span { margin-right: auto; }
 .updates .row { flex-wrap: wrap; }
 .updates button { color: var(--accent); background: var(--wash); border-color: transparent; }
 .updates button:disabled { color: var(--muted); }
+.alerts { display: flex; align-items: center; gap: 8px; margin-top: 14px; cursor: pointer; }
+.alerts input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
 #updateStatus { color: var(--accent); }
 #updateStatus:empty { display: none; }
 #downloads { margin-top: 10px; flex-wrap: wrap; font-size: 13px; }

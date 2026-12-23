@@ -6,6 +6,18 @@
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
   let host, tabId, config, choice;
 
+  const manifest = api.runtime.getManifest();
+  const firefox = Boolean(manifest.browser_specific_settings?.gecko);
+  MoeUpdates.reminder(api.storage.local, firefox, manifest.version).then(latest => {
+    if (!latest) return;
+    const unpacked = !firefox && api.runtime.id !== MoeUpdates.chromeID;
+    const link = $('newVersion');
+    link.textContent = '新版 v' + latest.version + ' · 下载' +
+      (unpacked ? '解压版 ZIP' : firefox ? '签名 XPI' : '签名 CRX') + ' ↗';
+    link.href = unpacked ? latest.zip : latest.link;
+    link.hidden = false;
+  }).catch(() => { /* Update availability must not block privacy controls. */ });
+
   $('check').onclick = () => run(() => {
     const query = host && Number.isInteger(tabId) ? '?tab=' + tabId : '';
     return api.tabs.create({url: api.runtime.getURL('check.html') + query});

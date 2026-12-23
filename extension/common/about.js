@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const {runtime} = globalThis.browser ?? chrome;
+  const {runtime, storage} = globalThis.browser ?? chrome;
   const manifest = runtime.getManifest();
   const firefox = Boolean(manifest.browser_specific_settings?.gecko);
   const edition = firefox ? 'Firefox' : 'Chrome';
@@ -18,6 +18,22 @@
   $('install').textContent = firefox
     ? '下载签名 XPI，在附加组件管理器中选择「从文件安装附加组件」。'
     : '使用 CRX 时，将同一签名的新版 CRX 拖入扩展管理页并确认更新。部分浏览器限制安装。使用解压版时，用新版 ZIP 内容替换原目录的文件，再点扩展卡片上的重新加载按钮。';
+  const alerts = $('updateAlerts');
+  storage.local.get('updateAlerts').then(data => {
+    alerts.checked = data.updateAlerts === true;
+    alerts.disabled = false;
+  }).catch(() => { $('updateStatus').textContent = '无法读取新版提醒设置。'; });
+  alerts.onchange = async () => {
+    alerts.disabled = true;
+    try {
+      await storage.local.set({updateAlerts: alerts.checked});
+    } catch {
+      alerts.checked = !alerts.checked;
+      $('updateStatus').textContent = '无法保存新版提醒设置。';
+    } finally {
+      alerts.disabled = false;
+    }
+  };
   $('checkUpdate').onclick = async () => {
     const status = $('updateStatus');
     $('checkUpdate').disabled = true;
@@ -37,10 +53,9 @@
       $('downloads').hidden = false;
       status.textContent = '发现新版本 v' + latest.version + '。';
       if (signedChrome && runtime.requestUpdateCheck) {
-        const result = await runtime.requestUpdateCheck().catch(() => null);
-        status.textContent += result?.status === 'update_available'
-          ? '浏览器已检测到更新，请关闭扩展页面，稍后核对版本。'
-          : '浏览器可能延后更新，也可手动安装。';
+        // Some Chromium builds disable the updater and never call back.
+        status.textContent += '已请求浏览器检查更新，也可手动安装。';
+        runtime.requestUpdateCheck().catch(() => {});
       }
     } catch {
       status.textContent = '暂时无法确认版本。请稍后重试或查看下方的发布记录。';

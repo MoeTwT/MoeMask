@@ -100,6 +100,15 @@ button:not(:disabled):hover { background: var(--wash); color: var(--accent); }
 /* Toolbar popup */
 .popup { width: 372px; padding: 13px 16px 17px; font-size: 13px; }
 .popup .bar { margin-bottom: 14px; }
+.popup #newVersion {
+  display: block;
+  margin-bottom: 10px;
+  padding: 9px 13px;
+  background: var(--wash);
+  color: var(--accent);
+  border-radius: 10px;
+  font-weight: 550;
+}
 .popup .card { padding: 16px; }
 .popup h1 { font-size: 18px; line-height: 1.3; }
 .popup h2 { font-size: 15px; }
