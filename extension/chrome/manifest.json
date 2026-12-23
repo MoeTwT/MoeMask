@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MoeMask",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "按网站和分组设置 UA、系统、屏幕、时区、硬件、字体与请求语言，在本地管理 WebRTC 隐私偏好。",
   "icons": {
     "16": "icons/16.png",
