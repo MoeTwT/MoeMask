@@ -236,12 +236,15 @@ globalThis.MoeProfiles = (() => {
         if (match === 'domain') {
           emit(owner, priority, {requestDomains: domains, urlFilter: '|http'}, Number(inherited));
         } else {
+          // Pack exact hosts together to stay under the dynamic regex quota.
+          // Leave room for the anchors and port in Chromium's RE2 budget.
+          const maxAlternativesLength = 97;
           let names = '';
           const flush = () => emit(owner, priority,
             {regexFilter: '^https?://(' + names + ')\\.?(:[0-9]+)?/'}, Number(inherited));
           for (const domain of domains) {
             const escaped = domain.replaceAll('.', '\\.');
-            if (names && names.length + escaped.length > 72) { flush(); names = ''; }
+            if (names && names.length + 1 + escaped.length > maxAlternativesLength) { flush(); names = ''; }
             names += (names ? '|' : '') + escaped;
           }
           if (names) flush();

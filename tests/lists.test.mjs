@@ -106,3 +106,15 @@ test('large sets use batched match patterns and requestDomains, without consumin
   check('d10000.test','personal');
   check('d10001.test','native');
 });
+
+test('exact list entries share anchored alternatives without covering descendants', () => {
+  const hosts = Array.from({length: 800}, (_, i) => 'cdn-' + String(i).padStart(3,'0') + '.example.test');
+  const {check, headers} = setup([], [list('Assets',hosts.join('\n'))]);
+  const filters = new Set(headers.map(h => h.condition.regexFilter));
+  assert.equal(filters.size, 200);
+  for (const host of [hosts[0],hosts[3],hosts[4],hosts.at(-1)]) {
+    check(host, 'personal');
+    check('sub.' + host, 'native');
+    check(host + '.example', 'native');
+  }
+});
