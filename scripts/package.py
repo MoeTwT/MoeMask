@@ -70,6 +70,11 @@ def collect(root, browser):
             if path.suffix in ('.js', '.mjs'):
                 subprocess.run(['node', '--check', str(path)], check=True)
             files[name] = path.read_bytes()
+    if 'about.html' in files:
+        license_path = root.parent / 'LICENSE'
+        if license_path.is_symlink() or 'LICENSE.txt' in files:
+            raise ValueError('Invalid or duplicate project license')
+        files['LICENSE.txt'] = license_path.read_bytes()
     return files
 
 

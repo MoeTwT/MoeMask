@@ -134,9 +134,26 @@ def check(driver, url):
     assert not state.get('error'), state
     grants = driver.execute_async_script('MoeUI.api.permissions.getAll().then(arguments[0])')
     assert not grants['origins'] and 'privacy' not in grants['permissions'], grants
+    version = 'v' + driver.execute_script('return MoeUI.api.runtime.getManifest().version')
+    assert driver.find_element('id', 'buildVersion').text == version
+    assert driver.find_element('css selector', '.aboutLink').get_attribute('href') == url + '/about.html'
     driver.get(url + '/popup.html')
     wait.until(lambda d: d.find_element('css selector', '[data-rtc="limit"]').is_enabled())
     assert driver.find_element('id', 'host').text == '此页面不可用'
+    assert driver.find_element('id', 'buildVersion').text == version
+    # ChromeDriver can hide extension targets from window_handles. Verify
+    # the popup's real tab through the tabs API before inspecting its content.
+    driver.find_element('id', 'aboutPage').click()
+    tab = wait.until(lambda d: d.execute_async_script("""
+      const api = MoeUI.api, done = arguments[0];
+      api.tabs.query({}).then(tabs => done(tabs.find(t => t.url === api.runtime.getURL('about.html'))?.id));
+    """))
+    driver.execute_async_script("MoeUI.api.tabs.remove(arguments[0]).then(() => arguments[1](true))", tab)
+    driver.get(url + '/about.html')
+    wait.until(lambda d: d.find_element('id', 'version').text == version)
+    assert driver.find_element('id', 'edition').text == driver.name.capitalize() + ' 版'
+    assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
+    print('About page and installed version verified', version, flush=True)
 
 
 def check_csp(driver, tag, path, directive):

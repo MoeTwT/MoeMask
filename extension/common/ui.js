@@ -97,6 +97,9 @@ globalThis.MoeUI = (() => {
     return {identity, values, count: fingerprintKeys.filter(key => profile[key]).length};
   }
 
+  $('buildVersion').textContent = 'v' + api.runtime.getManifest().version;
+  $('buildVersion').title = '当前启用的版本';
+
   const rtc = $('rtc');
   const header = node('div', '', 'row');
   const control = node('div', '', 'switch');

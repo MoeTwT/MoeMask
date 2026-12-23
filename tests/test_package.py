@@ -73,3 +73,11 @@ class PackagingTests(unittest.TestCase):
         (self.source / 'common' / 'link.txt').symlink_to(self.root)
         with self.assertRaisesRegex(ValueError, 'link'):
             build(self.source, self.out)
+
+    def test_about_page_includes_project_license(self):
+        (self.source / 'common' / 'about.html').write_text('<a href="LICENSE.txt">MIT</a>')
+        (self.root / 'LICENSE').write_text('MIT fixture')
+        build(self.source, self.out)
+        for browser in BROWSERS:
+            with ZipFile(self.out / f'MoeMask-{browser}-1.2.3.zip') as z:
+                self.assertEqual(z.read('LICENSE.txt'), b'MIT fixture')

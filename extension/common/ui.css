@@ -213,3 +213,27 @@ dialog::backdrop { background: #1e1b3652; }
 #listStatus.error { color: #a53947; }
 #listRows strong { overflow-wrap: anywhere; }
 #listRows .entry { flex-wrap: wrap; }
+
+.aboutLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 550;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.aboutLink:hover { background: var(--wash); }
+.options .aboutLink { padding: 7px 12px; border: 1px solid var(--line); color: var(--ink); }
+.options .top .tools { flex-wrap: wrap; }
+@media (max-width: 630px) {
+  .options .top .bar { height: auto; padding-block: 12px; flex-wrap: wrap; }
+  .options .top svg { display: none; }
+  .options .top .tools > * { padding-inline: 8px; }
+}
+
+#buildVersion { font-size: 12px; letter-spacing: normal; font-weight: 500; color: var(--muted); }
+.popup .brand { line-height: 1.2; }
+.popup #buildVersion { display: block; font-size: 11px; }
