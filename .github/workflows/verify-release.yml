@@ -99,7 +99,7 @@ jobs:
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           python3 -I - <<'PY'
-          import base64, io, json, os, pathlib, subprocess, tempfile, zipfile
+          import base64, hashlib, io, json, os, pathlib, subprocess, tempfile, zipfile
           os.umask(0o077)
           key = os.environ.pop('CRX_PRIVATE_KEY', '').strip().encode()
           if not key:
@@ -113,6 +113,10 @@ jobs:
               pem = root / 'signing.pem'
               subprocess.run(['openssl', 'pkey', '-passin', 'pass:', '-out', str(pem)],
                              input=key + b'\n', check=True, stderr=subprocess.DEVNULL)
+              public = subprocess.check_output(['openssl', 'pkey', '-in', str(pem), '-pubout', '-outform', 'DER'])
+              extension_id = ''.join(chr(97 + int(c, 16)) for c in hashlib.sha256(public).hexdigest()[:32])
+              if extension_id != 'gdokcdghhdnmkeihioakokphlcplhnem':
+                  raise SystemExit('Signing key does not match the Chrome update ID')
               with zipfile.ZipFile(stem + '.zip') as z:
                   z.extractall(root / 'extension')
               subprocess.run(['google-chrome', '--no-first-run', '--disable-background-networking',
@@ -225,6 +229,15 @@ jobs:
             "MoeMask-chrome-$VERSION.zip" SHA256SUMS
           [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" == "$TARGET" ]]
           gh release edit "$tag" --draft=false --latest
+
+  update_chrome:
+    needs: [verify, publish_chrome]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-feed.yml
+    with:
+      browser: chrome
+      version: ${{ needs.verify.outputs.version }}
 
   verify_firefox:
     needs: [verify, publish_chrome]
@@ -394,3 +407,12 @@ jobs:
           cat firefox/SHA256SUMS >> SHA256SUMS
           gh release upload "$tag" --clobber "firefox/MoeMask-firefox-$VERSION.zip" "firefox/MoeMask-firefox-$VERSION.xpi"
           gh release upload "$tag" --clobber SHA256SUMS
+
+  update_firefox:
+    needs: [verify, publish_firefox]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-feed.yml
+    with:
+      browser: firefox
+      version: ${{ needs.verify.outputs.version }}

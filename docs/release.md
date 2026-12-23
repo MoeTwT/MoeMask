@@ -33,6 +33,8 @@ Firefox 在测试配置中允许可选权限提示自动通过。Chrome 无头�
 
 普通分支与 PR 的 `release-bundles` 包含两个 ZIP，验证任务不接触签名密钥。发布时 `release-bundles` 只包含 Chrome 构建，Firefox 单独上传为 `firefox-bundle`。每个浏览器的签名任务只使用自己的凭据。工作流中间产物均保留 3 天。
 
+若使用 web-ext 检查 Firefox 包，请用 `web-ext lint --self-hosted`。本项目采用非公开签名和自托管更新。公开商店模式不允许自行指定更新地址。
+
 ## 扩展源码约定
 
 打包器使用 Node.js 将内置预设和 scripts/inject 下的函数生成到包内 profiles/，无需安装前端依赖。每个文件只传入固定值，禁止执行用户提供的代码或把完整规则集带进页面。请加载构建产物。每个 ZIP 的根目录由共享文件和一个浏览器目录合并而成，同名文件、隐藏文件、符号链接和未列入允许清单的文件类型会导致构建失败。
@@ -67,3 +69,18 @@ Mozilla 已接收的版本号不能用来提交另一份构建。若审批超时
 5. **再打包 Firefox**。从同一标签指向的提交构建并测试 Firefox，申请 Mozilla 非公开签名。通过校验后，向同一 Release 补传 Firefox ZIP 和签名 XPI。工作流重新计算已公开的 Chrome 文件摘要，再更新 `SHA256SUMS`，涵盖全部四个包。下载对应阶段的包和校验文件后执行 `sha256sum -c SHA256SUMS`。
 6. Firefox 打包、签名或上传失败不会撤下 Chrome。可在中间产物保留期内重跑失败的任务。补传会核对标签指向，不替换 Chrome 下载文件，也不改变最新版本标记。仓库需要允许发布后更新 Release 附件。
 7. 此流程不公开上架浏览器商店。自签名 CRX 仍受 Chrome 安装策略限制。Firefox 可通过签名 XPI 安装。
+
+## 自动更新清单
+
+两个签名包使用稳定的 HTTPS 更新地址。推送 main 时，[发布流程](../.github/workflows/verify-release.yml) 在每个浏览器的附件公开后调用[清单发布流程](../.github/workflows/update-feed.yml)。首次运行自动创建只存放生成数据的 `updates` 分支，后续按浏览器单独提交。仓库须允许 Actions 写入此分支。请保护签名密钥、工作流与清单分支。修改更新地址前需要通过旧地址发布过渡版本。
+
+| 安装包 | 更新清单 | 固定扩展 ID |
+| --- | --- | --- |
+| 签名 CRX | [chrome.xml](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/chrome.xml) | `gdokcdghhdnmkeihioakokphlcplhnem` |
+| Mozilla 非公开签名 XPI | [firefox.json](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json) | `moemask@moetwt.github.io` |
+
+- 发布清单的任务只读取正式 Release，重新下载公开安装包并核对 SHA256SUMS、GitHub 摘要、版本、更新地址和固定下载路径。Chrome 签名前检查公钥对应的扩展 ID。Firefox 送签后校验扩展 ID 和包内全部资源。
+- 清单写入当前签名版本、最低浏览器版本、版本固定的 HTTPS 下载链接和 SHA-256。Chrome 公开后无需等待 Firefox。Firefox 签名失败不会清空上一版清单。重跑前确认原标签与附件仍完整，校验通过才允许提交，旧版重跑不能回退版本。
+- 发布后用新配置测试「关于 → 检查更新」。要验证真实自动升级，保留一份已安装且带有更新地址的旧签名包，在下版发布后使用浏览器的更新检查，确认 ID、版本、分组和站点授权。GitHub 缓存和浏览器定期检查都可能造成延迟。
+
+参考 [Chrome 自托管更新](https://developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux) 和 [Firefox 更新清单](https://extensionworkshop.com/documentation/manage/updating-your-extension/)。

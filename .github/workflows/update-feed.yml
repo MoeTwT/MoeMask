@@ -1,0 +1,106 @@
+name: Publish browser update metadata
+
+on:
+  workflow_call:
+    inputs:
+      browser:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency: moemask-update-metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Advance this browser's update feed after publishing its signed download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          BROWSER: ${{ inputs.browser }}
+        run: |
+          set -euo pipefail
+          [[ "$GH_REPO" == MoeTwT/MoeMask && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$BROWSER" in
+            chrome)  feed=chrome.xml; package="MoeMask-chrome-$VERSION.crx" ;;
+            firefox) feed=firefox.json; package="MoeMask-firefox-$VERSION.xpi" ;;
+            *) exit 1 ;;
+          esac
+          # Use the actual public asset, including on retries that skip an existing release.
+          work=$(mktemp -d)
+          cd "$work"
+          tag="v$VERSION"
+          gh api "repos/$GH_REPO/releases/tags/$tag" > release.json
+          gh release download "$tag" --pattern "$package" --pattern SHA256SUMS
+          sha256sum "$package" | grep -Fxqf - SHA256SUMS
+          git init -q -b updates metadata
+          cd metadata
+          git remote add origin "https://github.com/$GH_REPO.git"
+          git config credential.helper '!gh auth git-credential'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [[ -n "$(git ls-remote --heads origin refs/heads/updates)" ]]; then
+            git fetch -q --no-tags --depth=1 origin refs/heads/updates
+            git update-ref HEAD FETCH_HEAD
+            git read-tree HEAD
+            if git cat-file -e "HEAD:$feed" 2>/dev/null; then
+              git show "HEAD:$feed" > "$feed"
+            fi
+          fi
+          python3 -I - "$feed" "$package" <<'PY'
+          import hashlib, json, os, pathlib, sys, zipfile
+          from xml.etree import ElementTree as ET
+          feed = pathlib.Path(sys.argv[1])
+          package = pathlib.Path('..', sys.argv[2])
+          version = os.environ['VERSION']
+          tag = 'v' + version
+          url = 'https://github.com/MoeTwT/MoeMask/releases/download/' + tag + '/' + package.name
+          release = json.loads(pathlib.Path('../release.json').read_bytes())
+          digest = hashlib.sha256(package.read_bytes()).hexdigest()
+          asset, = [a for a in release['assets'] if a['name'] == package.name]
+          if (release['tag_name'] != tag or release['draft'] or release['prerelease'] or
+                  asset['state'] != 'uploaded' or asset['browser_download_url'] != url or
+                  asset['digest'] != 'sha256:' + digest):
+              raise SystemExit('Expected a published, verified stable download')
+          with zipfile.ZipFile(package) as archive:
+              manifest = json.loads(archive.read('manifest.json'))
+          expected = 'https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/' + feed.name
+          old = None
+          if feed.name == 'chrome.xml':
+              endpoint = manifest.get('update_url')
+              if feed.exists():
+                  old = ET.parse(feed).find('.//{*}updatecheck').attrib['version']
+              root = ET.Element('gupdate', xmlns='http://www.google.com/update2/response', protocol='2.0')
+              app = ET.SubElement(root, 'app', appid='gdokcdghhdnmkeihioakokphlcplhnem')
+              ET.SubElement(app, 'updatecheck', codebase=url, version=version,
+                            hash_sha256=digest, prodversionmin=manifest['minimum_chrome_version'])
+              ET.indent(root)
+              data = ET.tostring(root, encoding='utf-8', xml_declaration=True).decode()
+          else:
+              gecko = manifest['browser_specific_settings']['gecko']
+              endpoint = gecko['update_url']
+              addon = gecko['id']
+              if feed.exists():
+                  old = json.loads(feed.read_bytes())['addons'][addon]['updates'][0]['version']
+              update = {'version': version, 'update_link': url, 'update_hash': 'sha256:' + digest,
+                        'applications': {'gecko': {'strict_min_version': gecko['strict_min_version']}}}
+              data = json.dumps({'addons': {addon: {'updates': [update]}}}, indent=2)
+          if manifest['version'] != version or endpoint != expected:
+              raise SystemExit('Signed manifest has the wrong version or update URL')
+          if old and tuple(map(int, old.split('.'))) > tuple(map(int, version.split('.'))):
+              raise SystemExit('Refusing to roll back this update feed')
+          feed.write_text(data + '\n', encoding='utf-8')
+          PY
+          git add -- "$feed"
+          if ! git diff --cached --quiet; then
+            git commit -qm "Publish $feed for $tag [skip ci]"
+            git push origin HEAD:refs/heads/updates
+          fi

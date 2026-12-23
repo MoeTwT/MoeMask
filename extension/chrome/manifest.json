@@ -41,5 +41,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "minimum_chrome_version": "120"
+  "minimum_chrome_version": "120",
+  "update_url": "https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/chrome.xml"
 }

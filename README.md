@@ -13,11 +13,16 @@ Firefox 可直接安装签名 XPI，Chrome 可使用解压后的 ZIP。可从 [�
 - **Chrome** 解压 `MoeMask-chrome-<版本>.zip` 到一个保留的位置，打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选中直接包含 `manifest.json` 的文件夹。另提供项目密钥签名的 CRX，能否直接安装取决于平台与浏览器策略。
 - **Firefox** 下载由 Mozilla 非公开签名的 `MoeMask-firefox-<版本>.xpi`，在附加组件管理器的齿轮菜单选择「从文件安装附加组件」。开发测试可打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `MoeMask-firefox-<版本>.zip`，也可以选择解压后的 `manifest.json`。**临时加载的 ZIP 在退出 Firefox 后需重新载入**，切换安装方式前建议导出设置。
 
-### 核对版本与更新
+### 自动更新
 
-在弹窗和设置页左上角查看当前加载的版本。点击「关于」可复制版本信息、查看项目主页、更新记录、问题反馈和本地许可证。打开关于页不会自动联网上报版本或检查更新。
+**从 v0.2.6 开始支持浏览器原生更新。** v0.2.5 和更早的安装包没有更新地址，请先导出配置，再手动安装一次支持自动更新的签名包。尽量保留原来的安装方式和扩展 ID，不要先卸载。更新后在弹窗左上角核对版本，重新加载已打开的网站。
 
-从 GitHub 下载文件后仍需安装。更新前先导出配置，不要先卸载。Chrome 解压版需将新文件放进**原来的扩展目录**，确认目录根部是新版 `manifest.json`，然后在 `chrome://extensions` 点击 MoeMask 卡片上的重新加载按钮。使用签名 CRX 时，在允许的浏览器中将同一签名的新版 CRX 拖入扩展页，确认更新。Firefox 用签名 XPI 从文件更新。关闭旧扩展页面，核对显示的版本后重新打开网站。
+- **Firefox** 使用 [Releases](https://github.com/MoeTwT/MoeMask/releases) 里的 Mozilla 签名 XPI 正式安装。在 `about:addons` 打开 MoeMask 的详情，允许自动更新。Firefox 会定期检查已签名版本。临时加载的 ZIP 需要手动替换。
+- **Chrome / Chromium** 在支持自托管扩展更新的环境中使用同一签名的 CRX。Linux 上可将新版 CRX 拖入 `chrome://extensions` 确认安装。以后由浏览器定期检查，也可在开发者模式下点击「更新」。Windows、macOS 上的 Chrome 通常需要商店分发或管理员策略，部分 Chromium 发行版也会禁用更新服务。
+- **手动检查** 打开「关于 → 检查更新」可查看当前浏览器已发布的签名版本和新版下载链接。Chrome 签名版发现新版时也会请求浏览器检查更新。策略、检查间隔、网络或仍打开的扩展页面可能延迟生效。Firefox 的更新进度由附加组件管理器管理。
+- **Chrome 解压版** 浏览器无法替你覆盖本地目录。下载新版 ZIP，把内容替换到原目录，确认根目录包含新版 `manifest.json`，再点击扩展卡片上的重新加载按钮。改用 CRX 可能产生不同 ID，请先备份设置。
+
+浏览器读取 GitHub 上的 [Chrome XML](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/chrome.xml) 或 [Firefox JSON](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json)，然后从 GitHub Releases 下载签名安装包。两份清单独立发布，Firefox 签名期间继续提供上一份可用版本。GitHub 能看到连接来源，浏览器可能附上扩展 ID、版本及平台等信息。MoeMask 不发送分组、站点列表或检测结果。打开关于页不会主动查询。手动检查不携带 Cookie。
 
 ## 两分钟上手
 

@@ -153,6 +153,35 @@ def check(driver, url):
     wait.until(lambda d: d.find_element('id', 'version').text == version)
     assert driver.find_element('id', 'edition').text == driver.name.capitalize() + ' 版'
     assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
+    # Test the manual check without external requests, including Chrome XML parsing.
+    driver.execute_script("""
+      const url = 'https://github.com/MoeTwT/MoeMask/releases/download/v65535.0.0/MoeMask-';
+      const digest = 'a'.repeat(64);
+      const firefox = Boolean((globalThis.browser ?? chrome).runtime.getManifest().browser_specific_settings?.gecko);
+      const fixture = firefox
+        ? JSON.stringify({addons: {'moemask@moetwt.github.io': {updates: [{version:'65535.0.0',
+          update_hash:'sha256:' + digest, update_link:url + 'firefox-65535.0.0.xpi'}]}}})
+        : `<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
+             <app appid="gdokcdghhdnmkeihioakokphlcplhnem"><updatecheck version="65535.0.0"
+             hash_sha256="${digest}" codebase="${url}chrome-65535.0.0.crx"/></app></gupdate>`;
+      window.fetch = async (endpoint, init) => {
+        const expected = 'https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/' +
+                         (firefox ? 'firefox.json' : 'chrome.xml');
+        if (endpoint !== expected || init.credentials !== 'omit' || init.redirect !== 'error') throw Error();
+        return new Response(fixture);
+      };
+    """)
+    driver.find_element('id', 'checkUpdate').click()
+    wait.until(lambda d: d.find_element('id', 'checkUpdate').is_enabled())
+    result = driver.find_element('id', 'updateStatus').text
+    assert '65535.0.0' in result, result
+    suffix = '.xpi' if driver.name == 'firefox' else '.crx'
+    assert driver.find_element('id', 'signed').get_attribute('href').endswith(suffix)
+    driver.execute_script("window.fetch = async () => new Response('invalid')")
+    driver.find_element('id', 'checkUpdate').click()
+    wait.until(lambda d: d.find_element('id', 'checkUpdate').is_enabled())
+    assert not driver.find_element('id', 'downloads').is_displayed()
+    assert '无法确认' in driver.find_element('id', 'updateStatus').text
     print('About page and installed version verified', version, flush=True)
 
 

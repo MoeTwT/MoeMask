@@ -57,7 +57,8 @@
         "required": [
           "none"
         ]
-      }
+      },
+      "update_url": "https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json"
     }
   }
 }

@@ -72,3 +72,12 @@ footer span { margin-right: auto; }
   main.wrap { padding-top: 18px; }
   footer span { width: 100%; }
 }
+
+.updates { margin-top: 18px; padding: 16px 22px; }
+.updates h2 { margin: 0; }
+.updates .row { flex-wrap: wrap; }
+.updates button { color: var(--accent); background: var(--wash); border-color: transparent; }
+.updates button:disabled { color: var(--muted); }
+#updateStatus { color: var(--accent); }
+#updateStatus:empty { display: none; }
+#downloads { margin-top: 10px; flex-wrap: wrap; font-size: 13px; }
