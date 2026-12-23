@@ -1,0 +1,37 @@
+name: Publish optional domain pack
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'MoeTwT/MoeMask'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compile pinned domain sets and verify archive
+        run: |
+          node --test tests/compiled.test.mjs tests/lists.test.mjs
+          python3 scripts/domain-pack.py
+          unzip -q MoeMask-domains-*.zip -d verified
+          (cd verified && sha256sum --check --strict SHA256SUMS)
+      - name: Attach data to this version without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version extension/chrome/manifest.json)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" == false ]]
+          gh release upload "$tag" MoeMask-domains-*.zip

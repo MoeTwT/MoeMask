@@ -84,3 +84,9 @@ Mozilla 已接收的版本号不能用来提交另一份构建。若审批超时
 - 发布后用新配置测试「关于 → 检查更新」。要验证真实自动升级，保留一份已安装且带有更新地址的旧签名包，在下版发布后使用浏览器的更新检查，确认 ID、版本、分组和站点授权。GitHub 缓存和浏览器定期检查都可能造成延迟。
 
 参考 [Chrome 自托管更新](https://developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux) 和 [Firefox 更新清单](https://extensionworkshop.com/documentation/manage/updating-your-extension/)。
+
+## 可选域名包
+
+在 Actions 选择「Publish optional domain pack」，从 main 手动运行。此任务读取当前清单版本，向对应的正式 Release 添加独立的域名规则包。已有同名附件时任务停止，不覆盖已发布的内容。无需重新签名插件。
+
+本地可在空目录里用 Python 3.12、Node.js 24 和 curl 运行仓库中的 `scripts/domain-pack.py`。发布新快照时，先审查并更新脚本中的来源提交、日期、许可与各文件的预期摘要，检查转换结果和跳过条数，再运行工作流。压缩包包含源数据、许可说明、复现命令与独立的 SHA256SUMS。浏览器不会自动下载这些数据。
