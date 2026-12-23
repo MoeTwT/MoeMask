@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import '../extension/common/psl.js';
 import '../extension/common/rules.js';
+import '../extension/common/compiled.js';
 import '../extension/common/lists.js';
 import '../extension/common/isolation.js';
 import '../extension/common/hints.js';

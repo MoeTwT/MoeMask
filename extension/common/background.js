@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
 
 (() => {
   const api = globalThis.browser ?? chrome;
@@ -72,14 +72,16 @@ if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'li
         }
         // A storage notification and the UI refresh often arrive together.
         // Avoid registering or re-indexing an unchanged large set twice.
-        snapshot = JSON.stringify([config, granted, items]);
+        snapshot = JSON.stringify([config, granted, items.map(({name, group, text, compiled}) =>
+          [name, group, text, compiled])]);
         if (!error && context?.snapshot === snapshot && !context.error) return;
         // The lookup tables contain list positions, independent of profiles.
         // Reuse them only when the manual boundaries and ordered text match.
         const previous = context?.lists;
         const boundaries = JSON.stringify(config.rules.map(({host, match}) => [host, match]));
         const reusable = previous?.boundaries === boundaries && previous.items.length === items.length
-          && items.every((item, i) => item.text === previous.items[i].text);
+          && items.every((item, i) => item.text === previous.items[i].text &&
+            item.compiled === previous.items[i].compiled);
         lists = {...(reusable ? previous : MoeLists.index(config.rules, items)), boundaries, items};
       }
       const seeds = await MoeProfiles.deriveSeeds(config, granted, api.storage.local, items);

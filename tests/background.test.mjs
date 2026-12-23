@@ -79,9 +79,9 @@ function setup(firefox = false) {
     },
     installed: [], hosts: true, privacyGranted: false,
   };
-  const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL});
+  const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
+  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js');
   else context.importScripts = load;
   load('background.js');
   api.config = context.MoeRules.defaults();
@@ -274,4 +274,22 @@ test('cached domain lists follow grouping, manual boundaries, ordering and permi
   api.domainLists = [second, {...first, text:'https://invalid.test/'}];
   assert.ok((await refresh()).error);
   assert.equal(api.installed.length, 0);
+});
+
+test('switching compiled lists with the same name invalidates matching, corrupt files fail closed', async () => {
+  const {api, send} = setup(true);
+  api.config.rules = [];
+  const context = vm.createContext({btoa, atob});
+  vm.runInContext(source('compiled.js'), context);
+  const pack = host => context.MoeCompiled.store(context.MoeCompiled.encode(host));
+  const set = compiled => {
+    api.domainLists = [{name: 'set.mmr', group: 'reading', compiled}];
+    return send('refresh', {tabId: 1});
+  };
+  assert.equal((await set(pack('+.example.org'))).list.group, 'reading');
+  assert.equal((await set(pack('a.example.net'))).list, undefined);
+  assert.equal((await set(pack('a.example.org'))).list.group, 'reading');
+  assert.ok((await set('aW52YWxpZA==')).error);
+  assert.equal(api.installed.length, 0);
+  assert.equal(api.registered.size, 0);
 });

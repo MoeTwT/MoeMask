@@ -3,8 +3,7 @@
 // Lists are local snapshots of domain data, independent of the user's editable
 // site rules. No scripts, proxy policies, IP rules or remote includes are run.
 globalThis.MoeLists = (() => {
-  const maxBytes = 5 * 1024 * 1024;
-  const maxEntries = 200000;
+  const {maxBytes, maxEntries} = MoeCompiled;
   const all = ['http://*/*', 'https://*/*'];
   const base = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/';
 
@@ -18,6 +17,21 @@ globalThis.MoeLists = (() => {
   const onlinePrefix = 'GeoSite · ';
   const displayName = name => name.startsWith(onlinePrefix)
     ? '在线分类 · ' + name.slice(onlinePrefix.length) : name;
+
+  function isBroad(host) {
+    return MoePublicSuffixes.has(host) || MoePublicSuffixes.has('*.' + host) ||
+      MoePublicSuffixes.has('*.' + host.slice(host.indexOf('.') + 1));
+  }
+
+  function binaryPreview(data) {
+    const {lines} = MoeCompiled.decode(data);
+    const broad = [];
+    for (const line of lines) {
+      if (line.startsWith('+.') && isBroad(line.slice(2))) broad.push(line.slice(2));
+    }
+    return {text: lines.join('\n'), count: lines.length, broad, skipped: 0, duplicates: 0,
+      compiled: MoeCompiled.store(data)};
+  }
 
   function parse(input) {
     if (typeof input !== 'string' || input.length > maxBytes || input.includes('\0')) {
@@ -43,16 +57,15 @@ globalThis.MoeLists = (() => {
       const key = (domain ? '+.' : '') + host;
       if (entries.has(key)) { duplicates++; continue; }
       entries.add(key);
-      if (domain && (MoePublicSuffixes.has(host) || MoePublicSuffixes.has('*.' + host) ||
-          MoePublicSuffixes.has('*.' + host.slice(host.indexOf('.') + 1)))) broad.push(host);
+      if (domain && isBroad(host)) broad.push(host);
       if (entries.size > maxEntries) throw Error('单份列表最多 20 万条。');
     }
-    if (!entries.size) throw Error('没有可用域名。请选择 .list 或普通域名文本，不支持二进制文件和 IP 规则。');
+    if (!entries.size) throw Error('没有可用域名。请选择 .mmr 或域名文本，不支持 IP 规则。');
     return {text: [...entries].join('\n'), count: entries.size, broad, skipped, duplicates};
   }
 
   function permissions(item) {
-    const lines = item.text.split('\n', 81);
+    const lines = item.lines ?? item.text.split('\n', 81);
     if (lines.length > 80) return all;
     return lines.flatMap(line => {
       const target = line.replace(/^\+\./, '*.');
@@ -61,24 +74,46 @@ globalThis.MoeLists = (() => {
   }
 
   function validate(items, previouslyValidated = []) {
-    // Only reuse text already checked in this background session. Always
+    // Only reuse entries already checked in this session. Always
     // recheck names, quotas, groups and permissions, even on a cache hit.
-    const checked = new Set(previouslyValidated.map(item => item.text));
+    const checked = new Map(previouslyValidated.map(item => [item.compiled ?? item.text, item]));
     if (!Array.isArray(items) || items.length > 24) throw Error('最多保存 24 份规则集。');
     let count = 0, length = 0;
     const names = new Set();
-    for (const item of items) {
+    return items.map(item => {
       if (!item || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 100 ||
-          names.has(item.name) || !['personal', 'reading'].includes(item.group) || typeof item.text !== 'string') {
+          names.has(item.name) || !['personal', 'reading'].includes(item.group)) {
         throw Error('规则集名称、分组或内容无效。');
       }
-      names.add(item.name);
-      length += item.text.length;
-      count += item.text.split('\n').length;
+      const {name, group, text, compiled} = item;
+      names.add(name);
+      let result;
+      if (typeof compiled === 'string' && text === undefined) {
+        const old = checked.get(compiled);
+        const decoded = old?.compiled === compiled ? old : MoeCompiled.decode(MoeCompiled.bytes(compiled));
+        length += decoded.length;
+        count += decoded.lines.length;
+        result = {name, group, compiled, lines: decoded.lines, length: decoded.length};
+      } else if (typeof text === 'string' && compiled === undefined) {
+        length += text.length;
+        count += text.split('\n').length;
+        if (checked.get(text)?.text !== text && parse(text).text !== text) {
+          throw Error('规则集格式无效，请重新加载。');
+        }
+        result = {name, group, text};
+      } else {
+        throw Error('规则集格式无效，请重新加载。');
+      }
       if (length > maxBytes || count > maxEntries) throw Error('已保存的规则集合计最多 5 MB、20 万条。');
-      if (!checked.has(item.text) && parse(item.text).text !== item.text) throw Error('规则集格式无效，请重新加载。');
-    }
-    return items;
+      return result;
+    });
+  }
+
+  // Keep the legacy form readable. Convert only on a successful save.
+  function serialize(items) {
+    return items.map(({name, group, compiled, text}) => ({
+      name, group, compiled: compiled ?? MoeCompiled.store(MoeCompiled.encode(text)),
+    }));
   }
 
   function parent(host, map) {
@@ -98,7 +133,7 @@ globalThis.MoeLists = (() => {
     }
     const domains = new Map(), exact = new Map();
     items.forEach((item, i) => {
-      for (const line of item.text.split('\n')) {
+      for (const line of item.lines ?? item.text.split('\n')) {
         const domain = line.startsWith('+.');
         const host = domain ? line.slice(2) : line;
         if (manual.get(host) === 'domain' || parent(host, manual)) continue;
@@ -118,5 +153,5 @@ globalThis.MoeLists = (() => {
     return {domains, exact, lookup};
   }
 
-  return Object.freeze({source, parse, permissions, validate, index, maxBytes, all, displayName, onlinePrefix});
+  return Object.freeze({source, parse, binaryPreview, permissions, validate, serialize, index, maxBytes, all, displayName, onlinePrefix});
 })();

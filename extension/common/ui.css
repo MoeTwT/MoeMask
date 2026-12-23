@@ -208,7 +208,20 @@ dialog::backdrop { background: #1e1b3652; }
 }
 
 #sets .card, #sets .tools, #listPreview, #listFilter { margin-top: 14px; }
-#sets .entry .tools { margin-top: 0; flex-wrap: wrap; }
+#listPanel > label { margin-top: 16px; }
+#listPanel .tools { flex-wrap: wrap; gap: 10px; }
+#listRows .tools { margin-top: 0; flex-wrap: wrap; }
+#listRows .tools button:last-child { color: #a53947; }
+#listStatus:empty { display: none; }
+#listRows .entry { flex-wrap: wrap; padding: 16px 20px; gap: 12px 20px; }
+#listRows .entry > div:first-child { min-width: 0; flex: 1 1 220px; }
+#listRows .entry .tools { max-width: 100%; }
+@media (max-width: 560px) {
+  #listPanel .columns { grid-template-columns: 1fr; }
+  #listPanel, #listRows .entry { padding: 16px; }
+  #listRows .entry .tools { width: 100%; border-top: 1px solid var(--line); padding-top: 8px; justify-content: space-between; }
+  #listRows .tools button { padding-inline: 0; }
+}
 #listPreview { border-top: 1px solid var(--line); padding-top: 16px; }
 #listSample {
   background: var(--paper);
@@ -221,7 +234,7 @@ dialog::backdrop { background: #1e1b3652; }
 #listStatus { color: var(--accent); }
 #listStatus.error { color: #a53947; }
 #listRows strong { overflow-wrap: anywhere; }
-#listRows .entry { flex-wrap: wrap; }
+
 
 .aboutLink {
   display: inline-flex;

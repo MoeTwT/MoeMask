@@ -350,9 +350,10 @@ def domain_lists(driver, url, server):
     assert driver.find_element('id', 'listSource').get_attribute('value') == 'file'
     assert not driver.find_element('id', 'sourceDetails').is_displayed()
     driver.find_element('css selector', '#listSource option[value=meta]').click()
-    driver.find_element('id', 'category').send_keys('apple')
     assert not driver.find_element('id', 'sourceUrl').is_displayed()
     driver.find_element('css selector', '#sourceDetails summary').click()
+    wait.until(lambda d: '输入分类名后' in d.find_element('id', 'sourceUrl').text)
+    driver.find_element('id', 'category').send_keys('apple')
     wait.until(lambda d: d.find_element('id', 'sourceUrl').text.endswith('/apple.list'))
     driver.find_element('css selector', '#listSource option[value=file]').click()
     assert not driver.find_element('id', 'sourceDetails').is_displayed()
@@ -366,6 +367,36 @@ def domain_lists(driver, url, server):
     driver.find_element('id', 'applyList').click()
     wait.until(lambda d: d.find_element('id', 'listCount').text == '1')
     wait.until(lambda d: not d.find_element('id', 'listPanel').is_displayed())
+    # Round-trip the UI export through the browser's actual binary file input.
+    assert '已编译' in driver.find_element('id', 'listRows').text
+    driver.execute_script('''
+      const original = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        HTMLAnchorElement.prototype.click = original;
+        fetch(this.href).then(r => r.arrayBuffer()).then(buf => { window.exported = [...new Uint8Array(buf)]; });
+      };
+    ''')
+    driver.find_element('css selector', '#listRows button:nth-child(2)').click()
+    packed = bytes(wait.until(lambda d: d.execute_script('return window.exported')))
+    assert packed[:4] == b'MMR\x01'
+    assert driver.execute_async_script('''
+      MoeUI.api.storage.local.get('domainLists').then(({domainLists: [row]}) =>
+        arguments[0](!!row.compiled && !row.text && !row.lines));
+    ''')
+    driver.find_element('id', 'addList').click()
+    with TemporaryDirectory() as tmp:
+        data = Path(tmp) / 'roundtrip.mmr'
+        data.write_bytes(packed)
+        driver.find_element('id', 'listFile').send_keys(str(data))
+        driver.find_element('id', 'previewList').click()
+        wait.until(lambda d: d.find_element('id', 'listPreview').is_displayed())
+        assert set(driver.find_element('id', 'listSample').text.splitlines()) == {'+.portal.test', '+.assets.test'}
+    driver.find_element('id', 'cancelList').click()
+    assert driver.execute_script('''
+      const row = document.querySelector('#listRows .entry');
+      return row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left >= 15;
+    ''')
+    print('Compiled rule storage, binary export, re-import and layout verified', flush=True)
     for host in ['portal.test', 'a.b.portal.test', 's1.assets.test']:
         driver.get('http://%s:%d/' % (host, server.server_port))
         first = driver.execute_script('return window.first')

@@ -8,6 +8,7 @@
   <script defer src="psl.js"></script>
   <script defer src="rules.js"></script>
   <script defer src="ui.js"></script>
+  <script defer src="compiled.js"></script>
   <script defer src="lists.js"></script>
   <script defer src="options.js"></script>
   <script defer src="list-ui.js"></script>
@@ -91,7 +92,7 @@
         </div>
         <label id="categoryBox" hidden>分类名<input id="category" placeholder="例如 apple" list="categories" autocomplete="off" spellcheck="false" dir="ltr"></label>
         <datalist id="categories"><option value="bilibili"><option value="google"><option value="apple"><option value="microsoft"></datalist>
-        <label id="listFileBox">域名列表<input id="listFile" type="file" accept=".list,.txt,.yaml,.yml"></label>
+        <label id="listFileBox">域名列表<input id="listFile" type="file" accept=".mmr,.list,.txt,.yaml,.yml"></label>
         <p id="listHelp"></p>
         <details id="sourceDetails" hidden>
           <summary>查看下载地址</summary>
@@ -106,10 +107,14 @@
           <p id="listScope"></p>
           <input id="listFilter" placeholder="查找列表中的域名" aria-label="查找列表中的域名" autocomplete="off">
           <pre id="listSample" dir="ltr"></pre>
-          <button class="primary" id="applyList">授权并应用</button>
+          <div class="tools">
+            <button class="primary" id="applyList">授权并应用</button>
+            <button id="exportList">导出 .mmr</button>
+          </div>
+          <p>应用时自动编译并保存在本机。也可以直接导出，文件只包含域名及匹配范围。</p>
         </div>
       </div>
-      <p id="listStatus" role="status"></p>
+      <p id="listStatus" role="status" role="status"></p>
       <div id="listRows"></div>
     </section>
     <section class="card" id="rtc"></section>
