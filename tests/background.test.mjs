@@ -125,7 +125,7 @@ test('language matching is anchored, honors native exceptions, and handles delet
   const change = match('https://nested.a.example.org./');
   assert.equal(change.action.requestHeaders[0].value, 'en-US');
   assert.equal(change.action.requestHeaders[0].header, 'Accept-Language');
-  assert.deepEqual([...change.condition.resourceTypes], ['main_frame']);
+  assert.deepEqual([...change.condition.resourceTypes], ['main_frame', 'sub_frame']);
   for (const url of ['https://example.org/', 'https://a.example.org.evil/', 'https://other/?a.example.org/']) {
     assert.equal(match(url), undefined);
   }
@@ -199,10 +199,11 @@ test('registration follows site edits, native changes and permission revocation'
   const [registered] = api.registered.values();
   assert.equal(registered.runAt, 'document_start');
   assert.equal(registered.world, 'MAIN');
-  assert.equal(registered.allFrames, false);
+  assert.equal(registered.allFrames, true);
   assert.equal(registered.persistAcrossSessions, true);
   assert.deepEqual([...registered.js], [
-    'profiles/identity-chrome-macos.js', 'profiles/timezone-Asia_Taipei.js', 'profiles/cpu-8.js',
+    'profiles/language-en-US.js', 'profiles/identity-chrome-macos.js', 'profiles/timezone-Asia_Taipei.js', 'profiles/cpu-8.js',
+    'profiles/hints-block.js',
   ]);
   assert.match(api.installed[0].action.requestHeaders[1].value, /Macintosh.*Chrome/);
   await send('refresh');
@@ -237,13 +238,13 @@ test('a failure in either browser API clears the paired UA and content rules', a
 test('changing only the frame scope replaces persistent scripts in both directions', async () => {
   const {api, send} = setup();
   api.config.groups.reading.canvas = 'block';
-  for (const frames of ['', 'match', 'same', '']) {
+  for (const frames of ['top', 'match', 'same', 'top', '']) {
     api.config.groups.reading.frames = frames;
     const result = await send('refresh', {tabId: 1});
     assert.equal(result.fingerprintReady, true);
     assert.equal(api.registered.size, 1);
     const [entry] = api.registered.values();
-    assert.equal(entry.allFrames, !!frames);
-    assert.equal(!!entry.matchOriginAsFallback, !!frames);
+    assert.equal(entry.allFrames, frames !== 'top');
+    assert.equal(!!entry.matchOriginAsFallback, frames !== 'top');
   }
 });

@@ -53,16 +53,22 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [[ -n "$VERSION" ]]; then
-            python3 scripts/package.py "v$VERSION"
+            python3 scripts/package.py "v$VERSION" --browser chrome
           else
             python3 scripts/package.py
           fi
-      - name: Install and test both packages in temporary profiles
+      - name: Install and test built packages in temporary profiles
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           python3 -m venv "$RUNNER_TEMP/moemask-tests"
           source "$RUNNER_TEMP/moemask-tests/bin/activate"
           python -m pip install --disable-pip-version-check selenium==4.55.0
-          python -u scripts/smoke.py
+          if [[ -n "$VERSION" ]]; then
+            python -u scripts/smoke.py --browser chrome
+          else
+            python -u scripts/smoke.py
+          fi
       - name: Upload verified bundles
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -72,13 +78,13 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  sign:
+  sign_chrome:
     needs: verify
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.verify.outputs.version != ''
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
@@ -120,7 +126,151 @@ jobs:
                       raise SystemExit('Signed CRX version mismatch')
               pathlib.Path(stem + '.crx').write_bytes(crx)
           PY
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.0.0
+      - name: Add signed package checksums
+        working-directory: bundles
+        run: sha256sum MoeMask-chrome-*.crx >> SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: signed-chrome
+          path: bundles/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  publish_chrome:
+    needs: [verify, sign_chrome]
+    outputs:
+      target: ${{ steps.tag.outputs.target }}
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.verify.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            /extension/chrome/manifest.json
+            /extension/firefox/manifest.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: signed-chrome
+          path: bundles
+      - name: Verify signed artifacts and atomically push the version and tag
+        id: tag
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          (cd bundles && sha256sum --check --strict SHA256SUMS)
+          # Never execute repository code with write access. Only accept version changes.
+          python3 -I - <<'PY'
+          import json, os, pathlib, zipfile
+          version = os.environ['VERSION']
+          for browser in ('chrome', 'firefox'):
+              path = pathlib.Path('extension', browser, 'manifest.json')
+              source = json.loads(path.read_bytes())
+              expected = {**source, 'version': version}
+              if browser == 'chrome':
+                  with zipfile.ZipFile(f'bundles/MoeMask-chrome-{version}.zip') as archive:
+                      if json.loads(archive.read('manifest.json')) != expected:
+                          raise SystemExit('Chrome manifest differs beyond version')
+              if source['version'] != version:
+                  path.write_text(json.dumps(expected, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          PY
+          tag="v$VERSION"
+          git add extension/{chrome,firefox}/manifest.json
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$(git rev-parse origin/main)" ]]
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            # Reruns can start from the original SHA or the version commit.
+            target=$(git rev-parse "refs/tags/$tag^{commit}")
+            [[ "$target" == "$(git rev-parse origin/main)" ]]
+            [[ "$target" == "$GITHUB_SHA" || "$(git show -s --format=%P "$target")" == "$GITHUB_SHA" ]]
+            git diff --cached --exit-code "$target" --quiet
+          else
+            [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]
+            if ! git diff --cached --quiet; then
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git commit -m "chore: release $tag [skip ci]"
+            fi
+            target=$(git rev-parse HEAD)
+            git tag "$tag" "$target"
+            git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+          fi
+          echo "TARGET=$target" >> "$GITHUB_ENV"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+      - name: Publish Chrome immediately or resume its draft
+        working-directory: bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$VERSION"
+          [[ "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" == "$(git rev-parse "refs/tags/$tag")" ]]
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "$tag has already been published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --draft --verify-tag --generate-notes \
+              --title "MoeMask $tag" --target "$TARGET" \
+              --notes "Chrome ZIP and signed CRX are published first. Firefox ZIP and Mozilla-signed unlisted XPI follow on this release after verification."
+          fi
+          gh release upload "$tag" --clobber "MoeMask-chrome-$VERSION.crx" \
+            "MoeMask-chrome-$VERSION.zip" SHA256SUMS
+          [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" == "$TARGET" ]]
+          gh release edit "$tag" --draft=false --latest
+
+  verify_firefox:
+    needs: [verify, publish_chrome]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.publish_chrome.outputs.target }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and test Firefox from the published commit
+        run: |
+          python3 scripts/package.py "v$VERSION" --browser firefox
+          python3 -m venv "$RUNNER_TEMP/moemask-tests"
+          source "$RUNNER_TEMP/moemask-tests/bin/activate"
+          python -m pip install --disable-pip-version-check selenium==4.55.0
+          python -u scripts/smoke.py --browser firefox
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: firefox-bundle
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  sign_firefox:
+    needs: [verify, verify_firefox]
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: firefox-bundle
+          path: bundles
+      - name: Verify Firefox bundle
+        working-directory: bundles
+        run: sha256sum --check --strict SHA256SUMS
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           package-manager-cache: false
@@ -206,95 +356,41 @@ jobs:
           PY
       - name: Add signed package checksums
         working-directory: bundles
-        run: sha256sum MoeMask-chrome-*.crx MoeMask-firefox-*.xpi >> SHA256SUMS
+        run: sha256sum MoeMask-firefox-*.xpi >> SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: signed-bundles
+          name: signed-firefox
           path: bundles/
           if-no-files-found: error
           retention-days: 3
           overwrite: true
 
-  publish:
-    needs: [verify, sign]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.verify.outputs.version != ''
+  publish_firefox:
+    needs: [verify, publish_chrome, sign_firefox]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.verify.outputs.version }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 0
-          ref: ${{ github.sha }}
-          sparse-checkout: |
-            /extension/chrome/manifest.json
-            /extension/firefox/manifest.json
-          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
-          name: signed-bundles
-          path: bundles
-      - name: Verify signed artifacts and atomically push the version and tag
-        run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          (cd bundles && sha256sum --check --strict SHA256SUMS)
-          # Never execute repository code with write access. Only accept version changes.
-          python3 -I - <<'PY'
-          import json, os, pathlib, zipfile
-          version = os.environ['VERSION']
-          for browser in ('chrome', 'firefox'):
-              path = pathlib.Path('extension', browser, 'manifest.json')
-              source = json.loads(path.read_bytes())
-              with zipfile.ZipFile(f'bundles/MoeMask-{browser}-{version}.zip') as archive:
-                  data = archive.read('manifest.json')
-              if json.loads(data) != {**source, 'version': version}:
-                  raise SystemExit(f'{browser} manifest differs beyond version')
-              if source['version'] != version:
-                  path.write_bytes(data)
-          PY
-          tag="v$VERSION"
-          git add extension/{chrome,firefox}/manifest.json
-          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$(git rev-parse origin/main)" ]]
-          if git show-ref --verify --quiet "refs/tags/$tag"; then
-            # Reruns can start from the original SHA or the version commit.
-            target=$(git rev-parse "refs/tags/$tag^{commit}")
-            [[ "$target" == "$(git rev-parse origin/main)" ]]
-            [[ "$target" == "$GITHUB_SHA" || "$(git show -s --format=%P "$target")" == "$GITHUB_SHA" ]]
-            git diff --cached --exit-code "$target" --quiet
-          else
-            [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]
-            if ! git diff --cached --quiet; then
-              git config user.name 'github-actions[bot]'
-              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-              git commit -m "chore: release $tag [skip ci]"
-            fi
-            target=$(git rev-parse HEAD)
-            git tag "$tag" "$target"
-            git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
-          fi
-          echo "TARGET=$target" >> "$GITHUB_ENV"
-      - name: Complete release or resume its draft
-        working-directory: bundles
+          name: signed-firefox
+          path: firefox
+      - name: Add Firefox packages and refresh checksums on the same release
         env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET: ${{ needs.publish_chrome.outputs.target }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           tag="v$VERSION"
-          [[ "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" == "$(git rev-parse "refs/tags/$tag")" ]]
-          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
-            if [[ "$draft" == false ]]; then
-              echo "$tag has already been published."
-              exit 0
-            fi
-          else
-            gh release create "$tag" --draft --verify-tag --generate-notes \
-              --title "MoeMask $tag" --target "$TARGET" \
-              --notes "Signed Chrome CRX, Mozilla-signed unlisted Firefox XPI, and developer ZIPs. No public store listing."
-          fi
-          gh release upload "$tag" --clobber "MoeMask-chrome-$VERSION.crx" "MoeMask-firefox-$VERSION.xpi" \
-            "MoeMask-chrome-$VERSION.zip" "MoeMask-firefox-$VERSION.zip" SHA256SUMS
-          [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" == "$TARGET" ]]
-          gh release edit "$tag" --draft=false --latest
+          [[ "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" == "$TARGET" ]]
+          [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == false ]]
+          (cd firefox && sha256sum --check --strict SHA256SUMS)
+          # A retry may generate a different CRX. Always hash the actual public
+          # Chrome assets, even if an earlier checksum replacement failed.
+          gh release download "$tag" --pattern "MoeMask-chrome-$VERSION.zip" --pattern "MoeMask-chrome-$VERSION.crx"
+          sha256sum "MoeMask-chrome-$VERSION.zip" "MoeMask-chrome-$VERSION.crx" > SHA256SUMS
+          cat firefox/SHA256SUMS >> SHA256SUMS
+          gh release upload "$tag" --clobber "firefox/MoeMask-firefox-$VERSION.zip" "firefox/MoeMask-firefox-$VERSION.xpi"
+          gh release upload "$tag" --clobber SHA256SUMS

@@ -23,10 +23,37 @@ test('each opt-in policy appends a single additional CSP without replacing exist
   }
 });
 
+test('same-origin connection limits compose with distinct worker and frame preferences', () => {
+  assert.deepEqual(responseHeaders({resources: 'same'}), [
+    {header: 'Content-Security-Policy', operation: 'append', value: "connect-src 'self'"},
+  ]);
+  assert.equal(responseHeaders({resources: 'same', workers: 'block', frames: 'same'})[0].value,
+    "worker-src 'none'; frame-src 'self'; connect-src 'self'");
+});
+
+test('static reading appends one restrictive policy with no duplicate or weaker directives', () => {
+  const expected = [
+    "default-src 'none'", "script-src 'none'", "worker-src 'none'", "frame-src 'none'",
+    "connect-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'self'",
+    "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
+  ];
+  for (const workers of ['', 'block']) {
+    for (const frames of ['', 'match', 'same', 'block']) {
+      const headers = responseHeaders(Object.freeze({resources: 'static', workers, frames}));
+      assert.equal(headers.length, 1);
+      assert.equal(headers[0].header, 'Content-Security-Policy');
+      assert.equal(headers[0].operation, 'append');
+      const directives = headers[0].value.split('; ');
+      assert.deepEqual(directives.sort(), [...expected].sort());
+    }
+  }
+});
+
 test('native or unknown modes never add directives or interpolate arbitrary CSP', () => {
   assert.deepEqual(responseHeaders(), []);
-  assert.deepEqual(responseHeaders({workers: '', frames: ''}), []);
+  assert.deepEqual(responseHeaders({workers: '', frames: '', resources: ''}), []);
   assert.deepEqual(responseHeaders({workers: true, frames: 'other'}), []);
+  assert.deepEqual(responseHeaders({resources: 'static; script-src *'}), []);
   assert.equal(responseHeaders({workers: 'block', frames: "same; script-src *"})[0].value,
     "worker-src 'none'");
 });

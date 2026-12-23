@@ -1,5 +1,6 @@
-"""Validate a plain MV3 source tree and create two reproducible release ZIPs."""
+"""Validate a plain MV3 source tree and create reproducible release ZIPs."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -72,10 +73,13 @@ def collect(root, browser):
     return files
 
 
-def build(root, out, tag=None):
+def build(root, out, tag=None, *, browser=None):
     if root.is_symlink():
         raise ValueError('Source must not be a symlink')
-    bundles = {browser: collect(root, browser) for browser in BROWSERS}
+    if browser is not None and browser not in BROWSERS:
+        raise ValueError('Unsupported browser')
+    targets = BROWSERS if browser is None else (browser,)
+    bundles = {target: collect(root, target) for target in targets}
     if (root / 'common' / 'profiles.js').is_file():
         compiler = Path(__file__).with_name('compile-presets.cjs')
         entries = json.loads(subprocess.check_output(['node', str(compiler), str(root)]))
@@ -89,7 +93,7 @@ def build(root, out, tag=None):
         raise ValueError('Manifest versions differ')
     version = versions.pop()
     if tag is not None and tag != 'v' + version:
-        raise ValueError('Tag must match both manifest versions')
+        raise ValueError('Tag must match the manifest version')
     out.mkdir(parents=True, exist_ok=False)
     sums = []
     for browser, files in bundles.items():
@@ -104,10 +108,14 @@ def build(root, out, tag=None):
 
 if __name__ == '__main__':
     root = Path('extension')
-    tag = sys.argv[1] if len(sys.argv) > 1 else None
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('tag', nargs='?')
+    parser.add_argument('--browser', choices=BROWSERS)
+    args = parser.parse_args()
+    tag = args.tag
     if not root.exists() and tag is None:
         print('Design stage: no extension source. Skipping packaging for non-release checks.')
     elif not root.is_dir():
         sys.exit('No extension source. Cannot build a release.')
     else:
-        build(root, Path('dist'), tag)
+        build(root, Path('dist'), tag, browser=args.browser)

@@ -18,6 +18,9 @@ globalThis.MoeProfiles = (() => {
         result.push({field: 'identity', value: profile, path: file('identity', profile.key)});
       }
     }
+    for (const value of Object.keys(MoeRules.languages).filter(Boolean)) {
+      result.push({field: 'language', value, path: file('language', value)});
+    }
     for (const field of scriptFields) {
       for (const value of Object.keys(fingerprints[field]).filter(Boolean)) {
         if (fixedScopes.includes(value)) continue;
@@ -77,11 +80,15 @@ globalThis.MoeProfiles = (() => {
     const result = {js: [], headers: [], policy: [], hints: false, frames: false};
     if (!granted || rule.group === 'native') return result;
     const prefs = {...config.groups[rule.group], ...rule};
-    result.frames = Boolean(prefs.frames);
+    result.frames = prefs.frames !== 'top';
+    const persona = identity(prefs.ua || '', prefs.os || '', browserUA);
+    // A native UA-CH platform or brand would contradict the selected UA.
+    // Link both the request rules and the page script, including saved profiles.
+    if (MoeRules.linkedHints(prefs, persona)) prefs.hints = 'block';
     result.hints = prefs.hints === 'block';
     result.policy = MoeIsolation.responseHeaders(prefs);
-    const persona = identity(prefs.ua || '', prefs.os || '', browserUA);
     if (prefs.language) {
+      result.js.push(file('language', prefs.language));
       result.headers.push({header: 'Accept-Language', operation: 'set', value: prefs.language});
     }
     if (persona) {
@@ -156,13 +163,17 @@ globalThis.MoeProfiles = (() => {
       if (node.owner.js.length) (node.exclude ??= []).push(...match);
     }
     function emit(owner, priority, constraint, inherited) {
+      // Match both document types in one regex when both inherit the
+      // same override. Keep distinct scopes for top-only and nested rules.
+      const documents = owner.frames && ((inherited & 3) === 0 || (inherited & 3) === 3);
       for (const [slot, scope] of scopes.entries()) {
+        if (documents && scope === 'sub_frame') continue;
         const action = changes(owner, scope);
         const override = inherited & (1 << slot);
         if (!action && !override) continue;
         const condition = scope === 'resources'
           ? {...constraint, excludedResourceTypes: ['main_frame', 'sub_frame']}
-          : {...constraint, resourceTypes: [scope]};
+          : {...constraint, resourceTypes: documents ? ['main_frame', 'sub_frame'] : [scope]};
         if (override) headers.push({id: headers.length + 1, priority, condition, action: {type: 'allow'}});
         if (action) headers.push({id: headers.length + 1, priority: priority + 1, condition, action});
       }

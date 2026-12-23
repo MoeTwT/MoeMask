@@ -23,9 +23,11 @@
   });
   const fixed = {'': '保持原生', site: '按网站固定', group: '按分组固定'};
   const protections = Object.freeze({
-    hints: Object.freeze({'': '保持原生', block: '限制设备提示'}),
+    hints: Object.freeze({'': '随指纹偏好联动', block: '限制设备提示'}),
     workers: Object.freeze({'': '保持原生', block: '阻止新建'}),
-    frames: Object.freeze({'': '仅顶层页面', match: '保护匹配的框架', same: '只允许同源', block: '阻止框架加载'}),
+    frames: Object.freeze({'': '保护匹配的框架', top: '仅顶层页面', match: '保护匹配的框架',
+      same: '只允许同源', block: '阻止框架加载'}),
+    resources: Object.freeze({'': '遵循网站策略', same: '仅允许同源连接', static: '静态阅读'}),
     canvas: Object.freeze({...fixed, block: '阻止读取与导出'}),
     webgl: Object.freeze({...fixed, block: '禁用 WebGL'}),
     audio: Object.freeze({...fixed, block: '禁用 Web Audio'}),
@@ -86,6 +88,10 @@
       ? `Mozilla/5.0 (${token}; rv:161.0) Gecko/20100101 Firefox/161.0`
       : `Mozilla/5.0 (${token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36`;
     return {ua: userAgent, platform, oscpu, system, key: ua + '-' + os};
+  }
+
+  function linkedHints(profile, persona) {
+    return Boolean(persona || profile.memory || profile.screen);
   }
 
   function defaults() {
@@ -228,6 +234,6 @@
   }
 
   globalThis.MoeRules = Object.freeze({
-    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, protections, identity,
+    defaults, normalizeHost, validate, resolve, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
   });
 })();

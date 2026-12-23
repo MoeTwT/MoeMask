@@ -47,7 +47,7 @@ test('exact, native and unauthorized overrides prevent wider profile fallback', 
   const {scripts, headers} = plan([root, apex, sub]);
   assert.equal(scriptsFor(scripts, sub.host).length, 0);
   const [page] = scriptsFor(scripts, 'wiki.docs.example.org');
-  assert.deepEqual(page.js, ['profiles/cpu-4.js']);
+  assert.deepEqual(page.js, ['profiles/language-ja-JP.js', 'profiles/cpu-4.js']);
   const actions = headers.filter(r =>
     r.condition.resourceTypes?.includes('main_frame') && new RegExp(r.condition.regexFilter).test('https://wiki.docs.example.org/')
   ).sort((a, b) => b.priority - a.priority).map(r => r.action);
@@ -58,7 +58,8 @@ test('exact, native and unauthorized overrides prevent wider profile fallback', 
   assert.equal(scriptsFor(denied.scripts, sub.host).length, 1);
 });
 
-const strict = Object.fromEntries(Object.keys(MoeRules.protections).map(key => [key, 'block']));
+const strict = Object.fromEntries(Object.entries(MoeRules.protections)
+  .filter(([, values]) => values.block).map(([key]) => [key, 'block']));
 
 test('privacy controls are opt in, inherit separately, and reset on exact exceptions', () => {
   const source = MoeRules.defaults();
@@ -75,7 +76,7 @@ test('privacy controls are opt in, inherit separately, and reset on exact except
   assert.ok(!child.js.includes('profiles/workers-block.js'));
   assert.ok(!child.js.includes('profiles/canvas-block.js'));
   const childNetwork = headers.filter(r => r.priority === 1001);
-  assert.equal(childNetwork.length, 3);
+  assert.equal(childNetwork.length, 2);
   for (const {condition, action} of childNetwork) {
     const csp = action.responseHeaders.find(h => h.header === 'Content-Security-Policy');
     if (condition.resourceTypes) assert.equal(csp.value, "frame-src 'self'");
@@ -107,7 +108,7 @@ test('CSP-only settings need no extra script, and selecting no profile remains i
   const {scripts, headers, active} = MoeProfiles.plan(config, [true], '');
   assert.equal(scripts.length, 0);
   assert.equal(active[0], true);
-  assert.equal(headers.length, 2);
+  assert.equal(headers.length, 1);
   for (const {action} of headers) {
     assert.equal(action.requestHeaders, undefined);
     assert.equal(action.responseHeaders[0].value, "frame-src 'none'");
@@ -116,14 +117,63 @@ test('CSP-only settings need no extra script, and selecting no profile remains i
   assert.deepEqual(MoeProfiles.plan(config, [true], ''), {scripts: [], headers: [], active: [false]});
 });
 
-test('matching frames can apply a navigation language even without any page scripts', () => {
+test('matching frames use the same language for scripts and network requests', () => {
   const config = MoeRules.defaults();
   config.rules.push({...root, frames: 'match'});
   assert.deepEqual(MoeProfiles.plan(config, [true], ''), {scripts: [], headers: [], active: [false]});
   config.rules[0].language = 'ja-JP';
   const {scripts, headers, active} = MoeProfiles.plan(config, [true], '');
-  assert.equal(scripts.length, 0);
+  assert.deepEqual(scripts[0].js, ['profiles/language-ja-JP.js']);
+  assert.equal(scripts[0].allFrames, true);
   assert.equal(active[0], true);
-  assert.deepEqual(headers.map(h => h.condition.resourceTypes), [['main_frame'], ['sub_frame'], undefined]);
+  assert.deepEqual(headers.map(h => h.condition.resourceTypes), [['main_frame', 'sub_frame'], undefined]);
   assert.ok(headers.every(h => h.action.requestHeaders[0].value === 'ja-JP'));
+});
+
+test('changing the browser or OS alone suppresses conflicting UA-CH in requests and scripts', () => {
+  const browser = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/159.0.0.0';
+  for (const settings of [{os: 'macos'}, {ua: 'firefox'}, {ua: 'chrome', os: 'windows', hints: 'block'}]) {
+    const config = MoeRules.defaults();
+    Object.assign(config.groups.personal, settings);
+    config.rules.push({...root, match: 'exact'});
+    const {scripts, headers} = MoeProfiles.plan(config, [true], browser);
+    assert.equal(scripts[0].js.filter(s => s === 'profiles/hints-block.js').length, 1);
+    assert.equal(headers.length, 2);
+    assert.deepEqual(headers[0].condition.resourceTypes, ['main_frame', 'sub_frame']);
+    for (const {action} of headers) {
+      for (const key of ['Sec-CH-UA-Platform', 'Sec-CH-UA', 'Sec-CH-UA-Full-Version-List']) {
+        assert.deepEqual(action.requestHeaders.filter(h => h.header === key), [{header: key, operation: 'remove'}]);
+      }
+      assert.ok(action.responseHeaders.some(h => h.header === 'Accept-CH' && h.operation === 'remove'));
+    }
+    Object.assign(config.rules[0], {ua: '', os: '', hints: ''});
+    assert.deepEqual(MoeProfiles.plan(config, [true], browser), {scripts: [], headers: [], active: [false]});
+  }
+});
+
+test('screen and memory preferences limit hints and an explicit top-only scope is respected', () => {
+  for (const selected of [{screen: '1920x1080'}, {memory: '4'}]) {
+    const config = MoeRules.defaults();
+    config.rules.push({...root, ...selected, frames: 'top', os: '', ua: ''});
+    const {scripts, headers} = MoeProfiles.plan(config, [true], '');
+    assert.equal(scripts[0].allFrames, false);
+    assert.ok(scripts[0].js.includes('profiles/hints-block.js'));
+    for (const name of ['Device-Memory', 'Sec-CH-Device-Memory', 'Sec-CH-Viewport-Width']) {
+      assert.ok(headers.every(({action}) =>
+        action.requestHeaders.some(h => h.header === name && h.operation === 'remove')));
+    }
+  }
+});
+
+test('network policies append only to matched documents and leave resource responses alone', () => {
+  for (const resources of ['same', 'static']) {
+    const config = MoeRules.defaults();
+    config.rules.push({...root, resources});
+    const {headers, scripts} = MoeProfiles.plan(config, [true], '');
+    assert.equal(scripts.length, 0);
+    assert.equal(headers.length, 1);
+    assert.deepEqual(headers[0].condition.resourceTypes, ['main_frame', 'sub_frame']);
+    assert.equal(headers[0].action.responseHeaders[0].operation, 'append');
+    assert.deepEqual(MoeProfiles.plan(config, [false], '').headers, []);
+  }
 });

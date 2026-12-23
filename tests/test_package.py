@@ -36,6 +36,20 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(z.namelist(), ['background.js', 'manifest.json'])
                 self.assertIsNone(z.testzip())
 
+    def test_targeted_builds_match_combined(self):
+        build(self.source, self.out, 'v1.2.3')
+        sums = []
+        for browser in BROWSERS:
+            target = self.root / browser
+            build(self.source, target, 'v1.2.3', browser=browser)
+            name = f'MoeMask-{browser}-1.2.3.zip'
+            self.assertEqual({f.name for f in target.iterdir()}, {name, 'SHA256SUMS'})
+            self.assertEqual((target / name).read_bytes(), (self.out / name).read_bytes())
+            sums.append((target / 'SHA256SUMS').read_bytes())
+        self.assertEqual(b''.join(sums), (self.out / 'SHA256SUMS').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'Unsupported browser'):
+            build(self.source, self.root / 'invalid', browser='unknown')
+
     def test_missing_browser(self):
         (self.source / 'firefox' / 'manifest.json').unlink()
         with self.assertRaisesRegex(ValueError, 'missing manifest'):

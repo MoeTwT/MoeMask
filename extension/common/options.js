@@ -36,12 +36,13 @@
     $(id + 'Summary').textContent = id === 'rule' ?
       (overrides ? overrides + ' 项单独设置' : '跟随分组') :
       (count ? '已选 ' + count + ' 项' : '原生');
+    previewGuard(id);
     const box = $(id + 'Preview');
     const label = identity ? values.ua + ' · ' + values.os : '浏览器原生标识';
     const ua = node('code', identity?.ua ?? navigator.userAgent);
     ua.dir = 'ltr';
     box.replaceChildren(node('strong', label), ua);
-    if (identity) box.append(node('small', 'platform · ' + identity.platform));
+    if (identity) box.append(node('small', 'platform · ' + identity.platform + ' · 自动限制 Client Hints'));
     else if ((selected.ua ?? parent?.ua) || (selected.os ?? parent?.os)) {
       box.append(node('p', '无法推断当前环境。请同时选择浏览器和操作系统。'));
     }
@@ -95,9 +96,10 @@
   $('check').onclick = () => run(() => api.tabs.create({url: api.runtime.getURL('check.html')}));
 
   const guardNotes = {
-    hints: '限制已授权网站的常见设备提示和网页脚本读取的 UA 数据，可能影响设备适配。',
+    hints: '指定浏览器、系统、屏幕或内存后自动限制常见设备提示。选择「限制设备提示」可在原生参数下也启用。',
     workers: '阻止新建后台线程和注册新服务。已有线程和服务仍可运行，离线功能可能受影响。',
-    frames: '按子页面网址匹配脚本。可进一步仅允许同源或阻止所有框架加载，可能影响登录和视频。特殊空白框架可能例外。',
+    resources: '仅同源连接会限制跨源 fetch、WebSocket 等，仍允许图片和脚本。静态阅读会禁止网页脚本、框架、连接和表单提交，可能导致空白、登录或视频失效。',
+    frames: '默认按子页面自己的网址保护已授权的匹配框架。可进一步仅允许同源或阻止所有框架加载，可能影响登录和视频。特殊空白框架可能例外。',
     canvas: '固定模式轻微调整读出的像素和常用导出结果，原画布不变。精确图像处理建议保持原生。',
     webgl: '固定模式保留 3D 绘制，调整常见像素读取并限制显卡型号查询。禁用可能影响地图或游戏。',
     audio: '固定模式轻微调整离线渲染和浮点分析结果，保留实时播放。专业音频编辑建议保持原生。',
@@ -107,12 +109,14 @@
     const selected = readFields(id, guardKeys);
     const parent = id === 'rule' ? config.groups[$('ruleGroup').value] : null;
     const inherited = parent && !Object.keys(selected).length;
-    $(id + 'GuardSummary').textContent = (inherited ? '跟随分组 · ' : '') + guardSummary({...parent, ...selected});
+    $(id + 'GuardSummary').textContent = (inherited ? '跟随分组 · ' : '') +
+      guardSummary({...parent, ...readFields(id, fingerprintKeys), ...selected});
   }
 
   function fillGuard(id, saved) {
     for (const key of guardKeys) {
-      $(field(id, key)).value = saved?.[key] ?? (id === 'rule' ? 'inherit' : '');
+      const value = saved?.[key] ?? (id === 'rule' ? 'inherit' : '');
+      $(field(id, key)).value = key === 'frames' && value === 'match' ? '' : value;
     }
     previewGuard(id);
   }
@@ -126,21 +130,22 @@
     status.setAttribute('aria-live', 'polite');
     title.append(status);
     const tools = node('div', '', 'tools');
-    const presets = {site: '按网站固定', group: '按分组固定', block: '一键严格保护', '': '恢复原生'};
+    const presets = {site: '按网站固定', group: '按分组固定', block: '一键严格保护', '': '恢复默认'};
     if (rule) presets.inherit = '跟随分组';
     for (const [value, name] of Object.entries(presets)) {
       const button = node('button', name);
       button.type = 'button';
       button.dataset.preset = value;
       button.onclick = () => {
-        const keys = ['site', 'group'].includes(value) ? ['canvas', 'webgl', 'audio'] : guardKeys;
+        const keys = ['site', 'group'].includes(value) ? ['canvas', 'webgl', 'audio'] :
+          guardKeys.filter(key => value !== 'block' || key !== 'resources');
         for (const key of keys) $(field(id, key)).value = value;
         previewGuard(id);
         if (!rule) $('saveGroups').disabled = false;
       };
       tools.append(button);
     }
-    panel.append(title, tools, node('p', '固定按钮只调整 Canvas、WebGL 和 Web Audio。按网站为每个主机单独生成，按分组会让同组网站更容易关联。严格保护会阻止这三项并启用其余三项限制。保存后请刷新网页。'));
+    panel.append(title, tools, node('p', '固定按钮只调整 Canvas、WebGL 和 Web Audio。按网站为每个主机单独生成，按分组会让同组网站更容易关联。严格保护会阻止这三项并限制设备提示、后台线程和嵌入页面。「网络与脚本」需单独选择。保存后请刷新网页。'));
     for (const key of guardKeys) {
       const row = node('div', '', 'guardOption');
       const label = node('label', guardLabels[key]);
@@ -148,6 +153,8 @@
       select.id = field(id, key);
       const options = MoeRules.protections[key];
       choices(select, rule ? {inherit: '跟随分组', ...options} : options);
+      // 'match' was the explicit opt-in before matched frames became the default.
+      if (key === 'frames') select.querySelector('[value="match"]').hidden = true;
       select.onchange = () => previewGuard(id);
       const note = node('p', guardNotes[key]);
       note.id = select.id + 'Hint';
@@ -320,7 +327,6 @@
         inherited.textContent = '跟随分组 · ' + options[parent[key] ?? ''];
       }
       preview('rule');
-      previewGuard('rule');
     }
     $('scopeHint').textContent = native ? '保持原生设置，无需新增权限。' :
       $('ruleMatch').value === 'domain' ? '匹配输入的域名和所有层级的子域。其他根域名请用规则集关联。' :

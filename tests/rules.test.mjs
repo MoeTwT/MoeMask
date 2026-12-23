@@ -8,7 +8,7 @@ const exact = (host, group = 'personal') => ({host, group, match: 'exact'});
 const children = (host, group = 'reading') => ({host, group, match: 'subdomains'});
 const config = (...rules) => validate({...defaults(), rules});
 const empty = {ua: '', os: '', screen: '', timezone: '', cpu: '', memory: '', touch: '',
-  hints: '', workers: '', frames: '', canvas: '', webgl: '', audio: ''};
+  hints: '', workers: '', frames: '', resources: '', canvas: '', webgl: '', audio: ''};
 const native = {group: 'native', rule: null, font: '', language: '', ...empty};
 
 test('defaults are independent and validation does not mutate its input', () => {

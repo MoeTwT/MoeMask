@@ -59,7 +59,7 @@ globalThis.MoeUI = (() => {
   };
   const fingerprintKeys = Object.keys(fingerprintLabels);
   const guardLabels = {
-    hints: 'Client Hints', workers: '后台线程', frames: '嵌入页面',
+    hints: 'Client Hints', workers: '后台线程', frames: '嵌入页面', resources: '网络与脚本',
     canvas: 'Canvas', webgl: 'WebGL', audio: 'Web Audio',
   };
   const guardKeys = Object.keys(guardLabels);
@@ -69,8 +69,11 @@ globalThis.MoeUI = (() => {
   }
 
   function guardSummary(profile) {
-    const count = guardKeys.filter(key => profile[key]).length;
-    if (guardKeys.every(key => profile[key] === 'block')) return '严格保护';
+    const linked = !profile.hints && MoeRules.linkedHints(profile, describe(profile).identity);
+    const count = guardKeys.filter(key => profile[key]).length + (linked ? 1 : 0);
+    if (linked && count === 1) return '设备提示联动';
+    if (profile.resources === 'static') return '静态阅读';
+    if (guardKeys.every(key => key === 'resources' || profile[key] === 'block')) return '严格保护';
     for (const mode of ['site', 'group']) {
       if (['canvas', 'webgl', 'audio'].every(key => profile[key] === mode)) {
         const extra = count > 3 ? ' + ' + (count - 3) + ' 项' : '';

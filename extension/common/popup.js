@@ -33,20 +33,27 @@
       row.append(node('dt', name), text);
       return row;
     });
+    if (MoeRules.linkedHints(choice, identity)) {
+      const row = node('div');
+      row.append(node('dt', 'Client Hints'), node('dd', '限制设备提示（联动）'));
+      rows.push(row);
+    }
     $('fingerprintList').replaceChildren(...rows);
   }
 
   function showGuard(ready, permitted) {
-    const noFramePrefs = choice.frames === 'match' && !choice.language && !describe(choice).count
+    const noFramePrefs = ['match', 'top'].includes(choice.frames) && !choice.language && !describe(choice).count
       && !guardKeys.some(key => key !== 'frames' && choice[key]);
     const status = !permitted ? '待授权' : noFramePrefs ? '未选择可应用的偏好' :
       ready ? '刷新后验证' : '未就绪';
-    $('guardState').textContent = guardKeys.some(key => choice[key]) ?
-      guardSummary(choice) + ' · ' + status : '原生';
+    const summary = guardSummary(choice);
+    $('guardState').textContent = summary === '原生' ? summary : summary + ' · ' + status;
     const rows = guardKeys.map(key => {
       const row = node('div');
       const overridden = choice.rule && Object.hasOwn(choice.rule, key);
-      const value = MoeRules.protections[key][choice[key] ?? ''];
+      const value = key === 'hints' && !choice.hints ?
+        (MoeRules.linkedHints(choice, describe(choice).identity) ? '限制设备提示（联动）' : '原生') :
+        MoeRules.protections[key][choice[key] ?? ''];
       row.append(node('dt', guardLabels[key]), node('dd', (overridden ? '单站 · ' : '') + value));
       return row;
     });

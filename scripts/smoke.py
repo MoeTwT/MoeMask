@@ -1,4 +1,5 @@
-"""Install both built packages in disposable browser profiles and exercise real APIs."""
+"""Install built packages in disposable browser profiles and exercise real APIs."""
+import argparse
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -21,8 +22,11 @@ class Probe(BaseHTTPRequestHandler):
         if self.path == '/':
             self.server.language = self.headers.get('Accept-Language')
             self.server.ua = self.headers.get('User-Agent')
+        if self.path == '/frame':
+            self.server.frame = self.headers.get('User-Agent'), self.headers.get('Accept-Language')
         if self.path in ('/', '/frame', '/probe'):
-            self.server.hints[self.path] = [h for h in self.headers if h.lower().startswith('sec-ch-ua')]
+            self.server.hints[self.path] = {k.lower(): v for k, v in self.headers.items()
+                                            if k.lower().startswith('sec-ch-ua')}
         self.send_response(200)
         self.send_header('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version')
         self.send_header('Content-Security-Policy', "object-src 'none'; img-src 'none'")
@@ -35,6 +39,7 @@ class Probe(BaseHTTPRequestHandler):
         self.wfile.write(b'''<!doctype html><script>
         window.first = {
           ua: navigator.userAgent, platform: navigator.platform,
+          language: navigator.language, languages: Array.from(navigator.languages),
           screen: [screen.width, screen.height, screen.availWidth, screen.availHeight],
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           offset: new Date('2026-07-01T00:00:00Z').getTimezoneOffset(),
@@ -286,6 +291,7 @@ def domain_lists(driver, url, server):
         first = driver.execute_script('return window.first')
         assert first and first['cpu'] == 4 and 'Firefox/161.' in first['ua'], (host, first)
         assert server.ua == first['ua'] and server.language == 'ja-JP', (host, server.ua, server.language)
+        assert first['language'] == server.language and first['languages'] == [server.language], first
         if host == 'a.b.portal.test':
             result = driver.execute_async_script("""
               const done = arguments[0];
@@ -294,6 +300,74 @@ def domain_lists(driver, url, server):
             """)
             assert result and server.asset == (first['ua'], 'ja-JP'), getattr(server, 'asset', None)
     print('Apex, nested subdomain and independent asset headers passed', flush=True)
+
+
+def read_frame(driver):
+    return driver.execute_async_script("""
+      const done = arguments[0], child = document.createElement('iframe');
+      child.src = '/frame';
+      child.onload = () => done([child.contentWindow.first, child.contentWindow.guards]);
+      document.body.append(child);
+    """)
+
+
+def check_linked_hints(driver, server, settings, site):
+    # The group changes only the OS. No explicit UA or Client Hints setting.
+    driver.switch_to.window(settings)
+    state = driver.execute_async_script("""
+      const done = arguments[0], config = MoeRules.defaults();
+      config.groups.personal.os = 'macos';
+      config.rules.push({host:'127.0.0.1', match:'exact', group:'personal'});
+      MoeUI.api.storage.local.set({config})
+        .then(() => MoeUI.api.runtime.sendMessage({type:'refresh'})).then(done);
+    """)
+    assert not state.get('error'), state
+    driver.switch_to.window(site)
+    server.hints.clear()
+    driver.refresh()
+    first, guards = driver.execute_script('return [window.first, window.guards]')
+    browser = 'Chrome/158.' if driver.name == 'chrome' else 'Firefox/161.'
+    assert first['platform'] == 'MacIntel' and first['ua'] == server.ua, (first, server.ua)
+    assert browser in server.ua and 'Macintosh' in server.ua, server.ua
+    assert guards['uaData'] == guards['highEntropy'] == 'undefined', guards
+    assert not server.hints['/'], server.hints
+    assert driver.execute_async_script("""
+      const done = arguments[0];
+      fetch('/probe').then(response => done(response.ok)).catch(() => done(false));
+    """)
+    assert not server.hints['/probe'], server.hints
+    child, child_guards = read_frame(driver)
+    assert child['ua'] == first['ua'] == server.frame[0], (child, server.frame)
+    assert child['platform'] == first['platform'], child
+    assert child_guards['uaData'] == child_guards['highEntropy'] == 'undefined', child_guards
+    assert not server.hints['/frame'], server.hints
+    print('OS-only profile suppressed UA hints in navigation, fetch and matched iframe', flush=True)
+
+
+def check_resource_policy(driver, server, settings, site):
+    for mode in ('same', 'static'):
+        driver.switch_to.window(settings)
+        state = driver.execute_async_script("""
+          const [resources, done] = arguments, config = MoeRules.defaults();
+          config.rules.push({host:'127.0.0.1', match:'exact', group:'personal', resources});
+          MoeUI.api.storage.local.set({config})
+            .then(() => MoeUI.api.runtime.sendMessage({type:'refresh'})).then(done);
+        """, mode)
+        assert not state.get('error'), state
+        driver.switch_to.window(site)
+        driver.refresh()
+        assert driver.find_element('css selector', 'p').text == 'Test page'
+        # The page script must be prevented from starting in static mode.
+        assert driver.execute_script('return !!window.first') == (mode == 'same')
+        server.asset = None
+        allowed = driver.execute_async_script("""
+          const done = arguments[0];
+          const load = path => fetch(path, {mode:'no-cors'}).then(() => true, () => false);
+          Promise.all([load('/probe'), load('http://localhost:' + location.port + '/asset')]).then(done);
+        """)
+        assert allowed == [mode == 'same', False] and server.asset is None, (mode, allowed, server.asset)
+        check_csp(driver, 'img', '/blocked-image', 'img-src')
+    print('Connection and static reading restrictions preserved the site policy', flush=True)
 
 
 def functional(driver, url, server):
@@ -313,6 +387,11 @@ def functional(driver, url, server):
     native = driver.execute_script('return window.first')
     original_ua, original_language = server.ua, server.language
     original_guards = driver.execute_script('return window.guards')
+    # Check low-entropy hints only. The test server opts into extra ones on later requests.
+    original_platform = server.hints['/'].get('sec-ch-ua-platform')
+    if driver.name == 'chrome':
+        assert original_platform and 'sec-ch-ua' in server.hints['/'], server.hints
+        assert original_guards['uaData'] == 'object', original_guards
     driver.get(url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'readingName').get_attribute('value'))
     driver.find_element('css selector', '#readingFingerprint summary').click()
@@ -347,7 +426,7 @@ def functional(driver, url, server):
     assert first['timezone'] == 'America/New_York' and first['offset'] == 240
     assert first['cpu'] == 4 and first['touch'] == 5
     assert first['memory'] == (None if native['memory'] is None else 4)
-    assert server.language == 'ja-JP', server.language
+    assert first['language'] == server.language == 'ja-JP' and first['languages'] == ['ja-JP'], first
     expected = dict(uaData='undefined', highEntropy='undefined', pixel='SecurityError',
                     encode='SecurityError', gl=False, offline='NotAllowedError', worker='SecurityError')
     guards = driver.execute_script('return window.guards')
@@ -358,12 +437,8 @@ def functional(driver, url, server):
       fetch('/probe').then(r => done([r.headers.get('Accept-CH'), r.headers.get('Content-Security-Policy')]));
     ''')
     assert not server.hints['/probe'] and info == [None, "object-src 'none'; img-src 'none'"], (server.hints, info)
-    frame = driver.execute_async_script('''
-      const done = arguments[0], child = document.createElement('iframe');
-      child.src = '/frame';
-      child.onload = () => done([child.contentWindow.first,child.contentWindow.guards]);
-      document.body.append(child);
-    ''')
+    frame = read_frame(driver)
+    assert server.frame == (server.ua, 'ja-JP'), server.frame
     assert frame == [first, expected] and not server.hints['/frame'], (frame, server.hints)
     # Both the site's image policy and the extension's frame policy must apply.
     check_csp(driver, 'img', '/blocked-image', 'img-src')
@@ -387,6 +462,8 @@ def functional(driver, url, server):
     driver.switch_to.window(site)
     driver.refresh()
     check_csp(driver, 'iframe', '/frame', 'frame-src')
+    check_linked_hints(driver, server, settings, site)
+    check_resource_policy(driver, server, settings, site)
     driver.switch_to.window(settings)
     driver.execute_async_script("""
       const done = arguments[0];
@@ -397,6 +474,8 @@ def functional(driver, url, server):
     wait.until(lambda d: d.execute_script(font) == 'sans-serif')
     driver.refresh()
     assert server.language == original_language and server.ua == original_ua
+    assert server.hints['/'].get('sec-ch-ua-platform') == original_platform, server.hints
+    # The first script should see the full original language list again.
     assert driver.execute_script('return window.first') == native
     restored = driver.execute_script('return window.guards')
     for field in ('uaData', 'highEntropy', 'pixel', 'encode', 'worker', 'offline'):
@@ -407,10 +486,14 @@ def functional(driver, url, server):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser', choices=('chrome', 'firefox'))
+    args = parser.parse_args()
+    targets = (args.browser,) if args.browser else ('firefox', 'chrome')
     with ThreadingHTTPServer(('127.0.0.1', 0), Probe) as probe:
         probe.hints = {}
         Thread(target=probe.serve_forever, daemon=True).start()
-        for name in ('firefox', 'chrome'):
+        for name in targets:
             package, = Path('dist').glob(f'MoeMask-{name}-*.zip')
             with TemporaryDirectory() as tmp, install(name, package, Path(tmp)) as (driver, url):
                 check(driver, url)
