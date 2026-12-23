@@ -83,3 +83,37 @@ test('failed install and missing readback never report active tracking protectio
     assert.deepEqual(api.rules, [api.profile]);
   }
 });
+
+test('legacy settings stay list-only and pairs do not bypass profile rules', async () => {
+  const api = fixture();
+  api.prefs.tracking.enabled = true;
+  await sync(api);
+  assert.equal(api.rules.length, 2);
+  const updated = {enabled:true, frames:true, scripts:true, pairs:[
+    'news.test sign.test', 'login.news.test auth.test', 'news.test sign.test',
+  ], exceptions:['public.news.test']};
+  api.prefs.tracking = updated;
+  assert.equal((await sync(api)).active, true);
+  assert.equal(api.rules.length, 7);
+  const blocks = api.rules.slice(1);
+  assert.equal(new Set(blocks.map(b => b.id)).size, 6);
+  assert.ok(blocks.every(b => b.action.type === 'block' && b.condition.domainType === 'thirdParty'));
+  const strict = blocks.map(b => b.condition).filter(c => c.resourceTypes);
+  assert.deepEqual(strict[0].resourceTypes, ['script','sub_frame']);
+  assert.ok(strict[0].excludedInitiatorDomains.includes('news.test'));
+  const parent = strict.find(c => c.initiatorDomains?.includes('news.test'));
+  assert.deepEqual(parent.excludedRequestDomains, ['sign.test']);
+  assert.deepEqual(parent.excludedInitiatorDomains, ['login.news.test','public.news.test']);
+  const child = strict.find(c => c.initiatorDomains?.includes('login.news.test'));
+  assert.deepEqual(child.excludedRequestDomains, ['auth.test','sign.test']);
+  api.prefs.tracking = {enabled:true};
+  await sync(api);
+  assert.equal(api.rules.length, 2);
+  assert.equal(api.rules[0], api.profile);
+});
+
+test('exceptions require two concrete domains and bounded entries', () => {
+  for (const pairs of [['a.test'], ['a.test com'], ['a.test *.b.test'], ['a.test b.test c.test'],
+    [null], Array(101).fill('a.test b.test')]) assert.throws(() => validate({enabled:true, pairs}));
+  assert.throws(() => validate({enabled:true, frames:'false'}));
+});

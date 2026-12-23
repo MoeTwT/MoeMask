@@ -124,21 +124,31 @@
         <h2 id="trackingTitle">第三方跟踪拦截 <span id="trackingState" class="badge">检查中</span></h2>
         <button id="toggleTracking" disabled>开启拦截</button>
       </div>
-      <p>仅拦截发往名单域名及其子域的第三方资源请求，包括脚本、图片和嵌入页面。保留直接访问和同站请求。浏览器在本地匹配，不记录访问历史。</p>
+      <p>默认拦截发往名单域名及其子域的第三方资源请求，包括脚本、图片和嵌入页面。保留直接访问和同站请求。浏览器在本地匹配，不记录访问历史。</p>
       <p>全局生效，包括未分组网站。开启需要所有 HTTP 和 HTTPS 网站权限，可能同时启用待授权的站点规则。关闭后可在「管理已授予的网站权限」中收回权限。</p>
+      <p><a class="link" href="requests.html" target="_blank" rel="noopener noreferrer">分析已授权页面的请求</a></p>
       <p id="trackingMessage" role="status"></p>
       <details>
         <summary id="trackingSummary">查看内置名单</summary>
         <p id="trackingHosts" dir="ltr"></p>
       </details>
       <details id="trackingEdit">
-        <summary>自定义跟踪域名与例外</summary>
+        <summary>第三方脚本、嵌入页面与例外</summary>
+        <p>可额外限制所有第三方来源，包括名单外的网站。可能影响登录、验证或播放。下方设置在开启拦截后生效。</p>
+        <div class="columns">
+          <label class="resourceChoice"><input type="checkbox" id="trackingScripts">限制第三方脚本</label>
+          <label class="resourceChoice"><input type="checkbox" id="trackingFrames">限制第三方嵌入页面</label>
+        </div>
         <p>每行一个域名，包含其子域。登录、验证或视频异常时，可将直接发起请求的网站加入例外。嵌入页面可能自行发起请求。例外只影响此项拦截。</p>
         <div class="columns">
           <label>额外拦截目标<textarea id="trackingTargets" rows="4" dir="ltr" spellcheck="false" placeholder="metrics.example.org"></textarea></label>
           <label>发起网站例外<textarea id="trackingExceptions" rows="4" dir="ltr" spellcheck="false" placeholder="video.example.org"></textarea></label>
         </div>
-        <button id="saveTracking" disabled>保存名单</button>
+        <label class="resourcePair">配对例外 · 每行填写发起域名和资源域名，用空格分隔
+          <textarea id="trackingPairs" rows="3" dir="ltr" spellcheck="false" placeholder="shop.example.org login.example.net"></textarea>
+        </label>
+        <p>配对例外只放行指定组合，含两端子域，适用于名单和上述两种限制。上方「发起网站例外」会放行该站发起的全部请求。嵌入页的发起域名可能与顶层页面不同。</p>
+        <button id="saveTracking" disabled>保存拦截设置</button>
       </details>
     </section>
     <section class="card" id="rtc"></section>

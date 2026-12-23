@@ -288,3 +288,16 @@ dialog::backdrop { background: #1e1b3652; }
   color: var(--ink);
   resize: vertical;
 }
+
+#tracking .resourceChoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#tracking .resourceChoice:has(:checked) { color: var(--accent); background: var(--wash); }
+#tracking input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#tracking .resourcePair { margin-top: 14px; }
+.popup #requests { margin-left: auto; padding: 1px 0; }

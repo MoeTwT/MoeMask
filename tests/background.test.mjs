@@ -325,7 +325,7 @@ for (const firefox of [false, true]) {
   const name = firefox ? 'Firefox' : 'Chrome';
   test(name + ' recovers after restart without reviving deleted scopes or touching tracker rules', async () => {
     const {api, send, restart} = setup(firefox);
-    const tracker = {id: 1000001, action: {type: 'block'}};
+    const tracker = {id: 2000000, action: {type: 'block'}};
     api.installed.push(tracker);
     api.config.rules.push({host: 'other.example', match: 'exact', group: 'reading'});
     await send('refresh');

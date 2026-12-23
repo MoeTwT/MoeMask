@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>本地请求分析 · MoeMask</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="requests.css">
+  <script defer src="requests.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="bar wrap">
+      <div class="brand"><img src="icons/48.png" alt="">MoeMask</div>
+      <nav class="tools" aria-label="扩展导航">
+        <a href="options.html">隐私设置</a>
+        <a href="check.html">指纹检测</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="row">
+      <h1>本地请求分析</h1>
+      <span class="badge">仅在本机处理</span>
+    </div>
+    <p>查看一个标签页向哪些主机发起了哪些类型的请求。只统计开始后浏览器允许扩展观察的 HTTP 和 HTTPS 请求。</p>
+    <section class="card" aria-label="分析设置">
+      <label for="target">当前窗口中已授权的标签页</label>
+      <div class="row controls">
+        <select id="target" autocomplete="off" disabled></select>
+        <button id="refreshTabs" disabled>更新列表</button>
+        <button id="start" class="primary" disabled>开始分析</button>
+        <button id="stop" hidden>停止分析</button>
+      </div>
+      <p>开始时申请网络请求观察权限，不扩大网站授权。最长分析 2 分钟。目标页面换到其他来源或关闭时自动停止，关闭本页即停止并清空结果。</p>
+      <p id="status" role="status">正在查找已授权的网页…</p>
+    </section>
+    <div class="row summary">
+      <h2>观察结果 <span id="total" class="badge">0 次</span></h2>
+      <button class="link" id="clear" disabled>清空结果</button>
+    </div>
+    <section class="card results" aria-label="按资源主机和类型统计">
+      <table>
+        <thead><tr><th>资源主机</th><th>类型</th><th>次数</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty">尚未观察到请求</p>
+    </section>
+    <p>浏览器可能隐藏未授权、缓存命中、被拦截或后台发起的请求。次数不代表请求成功、已被拦截或发生了跟踪。最多列出 500 种主机与类型组合。</p>
+    <details>
+      <summary>数据和权限如何处理？</summary>
+      <p>统计只在本页内存中保留。不会保存或发送地址路径、查询参数、Cookie、请求头或正文。域名本身可能包含个人信息，请谨慎分享截图。</p>
+      <p>停止后会移除监听。浏览器会保留 webRequest 权限，你可以单独收回。收回会停止其他分析页的监听，已授权的网站范围保持不变。</p>
+      <button id="revoke" disabled>收回请求观察权限</button>
+    </details>
+  </main>
+</body>
+</html>

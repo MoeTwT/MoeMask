@@ -177,7 +177,8 @@ globalThis.MoeUI = (() => {
     if (info) {
       const problem = Boolean(info.error || (info.enabled && !info.active));
       tracking.classList.toggle('warning', problem);
-      tracking.textContent = '第三方拦截 · ' + (problem ? '需检查' : info.active ? '已启用' : '关闭');
+      tracking.textContent = '第三方拦截 · ' + (problem ? '需检查' : info.active ? '已启用' : '关闭') +
+        (info.scripts ? ' · 脚本' : '') + (info.frames ? ' · 嵌入页' : '');
     }
   }
 

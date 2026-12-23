@@ -18,9 +18,9 @@
     link.hidden = false;
   }).catch(() => { /* Update availability must not block privacy controls. */ });
 
-  $('check').onclick = () => run(() => {
+  for (const page of ['requests', 'check']) $(page).onclick = () => run(() => {
     const query = host && Number.isInteger(tabId) ? '?tab=' + tabId : '';
-    return api.tabs.create({url: api.runtime.getURL('check.html') + query});
+    return api.tabs.create({url: api.runtime.getURL(page + '.html') + query});
   });
   $('aboutPage').onclick = () => run(() => api.tabs.create({url: api.runtime.getURL('about.html')}));
   $('settings').onclick = () => run(() => api.runtime.openOptionsPage());

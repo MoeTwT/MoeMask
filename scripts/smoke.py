@@ -17,6 +17,13 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 class Probe(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith('/third-'):
+            self.server.observed.add(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/javascript' if self.path.endswith('script') else 'text/html')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            return
         if self.path == '/asset':
             self.server.asset = self.headers.get('User-Agent'), self.headers.get('Accept-Language')
         if self.path == '/':
@@ -80,6 +87,8 @@ def install(browser, package, folder, *, grant_test_site=False, grant_tracking=F
         if grant_tracking:
             # Disposable automation profile for the explicit all-sites opt-in only.
             manifest['host_permissions'] = manifest.pop('optional_host_permissions')
+            manifest['optional_permissions'].remove('webRequest')
+            manifest['permissions'].append('webRequest')
             (folder / 'manifest.json').write_text(json.dumps(manifest))
         if grant_test_site:
             # Chrome cannot confirm native permission prompts headlessly. Use an
@@ -461,6 +470,77 @@ def check_tracking(driver, url, server):
     change('toggleTracking', '已关闭')
     request('a.b.portal.test', True)
     print('Third-party blocking, direct access, first-party fetch, exception and disable passed', flush=True)
+
+    driver.get(url + '/options.html')
+    wait.until(lambda d: element('toggleTracking').is_enabled())
+    change('toggleTracking', '已开启')
+
+    def resources(allowed):
+        driver.get('http://a.b.portal.test:%d/' % server.server_port)
+        server.observed = set()
+        driver.execute_async_script("""
+          const done = arguments[0];
+          Promise.all(['script','iframe'].map(tag => new Promise(resolve => {
+            const el = document.createElement(tag);
+            el.src = 'http://s1.assets.test:' + location.port + '/third-' + tag;
+            el.onload = el.onerror = () => resolve(true);
+            setTimeout(() => resolve(false), 1500);
+            document.body.append(el);
+          }))).then(done);
+        """)
+        expected = {'/third-script', '/third-iframe'} if allowed else set()
+        assert server.observed == expected, (allowed, server.observed)
+
+    def edit():
+        driver.get(url + '/options.html')
+        wait.until(lambda d: element('toggleTracking').is_enabled())
+        driver.find_element('css selector', '#trackingEdit summary').click()
+
+    edit()
+    element('trackingTargets').clear()
+    element('trackingFrames').click()
+    element('trackingScripts').click()
+    change('saveTracking', '已开启')
+    resources(False)
+    request('a.b.portal.test', True)
+    edit()
+    element('trackingPairs').send_keys('portal.test s1.assets.test')
+    change('saveTracking', '已开启')
+    resources(True)
+    edit()
+    change('toggleTracking', '已关闭')
+    print('Third-party script and frame restrictions with paired exception passed', flush=True)
+
+
+    settings = driver.current_window_handle
+    driver.switch_to.new_window('tab')
+    site = driver.current_window_handle
+    driver.get('http://portal.test:%d/' % server.server_port)
+    driver.switch_to.window(settings)
+    tab_id = driver.execute_async_script("""
+      MoeUI.api.tabs.query({currentWindow:true}).then(tabs =>
+        arguments[0](tabs.find(t => t.url?.startsWith('http://portal.test:'))?.id));
+    """)
+    assert isinstance(tab_id, int)
+    driver.get(url + '/requests.html?tab=' + str(tab_id))
+    wait.until(lambda d: element('start').is_enabled())
+    element('start').click()
+    wait.until(lambda d: element('stop').is_displayed())
+    driver.switch_to.window(site)
+    driver.execute_async_script("""
+      fetch('http://s1.assets.test:' + location.port + '/asset?private-value', {mode:'no-cors'})
+        .then(() => arguments[0](true)).catch(() => arguments[0](false));
+    """)
+    driver.switch_to.window(settings)
+    wait.until(lambda d: 's1.assets.test' in element('rows').text)
+    assert 'private-value' not in element('rows').text
+    driver.switch_to.window(site)
+    driver.get('http://s1.assets.test:%d/' % server.server_port)
+    driver.switch_to.window(settings)
+    wait.until(lambda d: element('start').is_displayed())
+    element('clear').click()
+    assert not element('rows').text
+    print('Local tab analysis, navigation stop and clearing passed', flush=True)
 
 
 def read_frame(driver):
