@@ -245,6 +245,8 @@ def test(work, server, args):
     with seed_browser(args.binary, flags, extension) as (driver, key, base):
         original = visit(driver, exception)
         driver.get(base + '/options.html')
+        WebDriverWait(driver, 10).until(lambda d: d.execute_script(
+            "return !!globalThis.MoeUI && !document.documentElement.classList.contains('localizing')"))
         log(stage='save', browser=driver.capabilities['browserVersion'], version=data['version'],
             fallback=args.fallback, launch=args.launch, scheme=scheme, host=protected, **save(driver, args))
         ua, language, sample = visit(driver, 'warm.' + args.suffix)

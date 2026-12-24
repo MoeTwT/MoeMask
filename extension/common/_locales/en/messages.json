@@ -1,0 +1,8 @@
+{
+  "description": {
+    "message": "Manage fingerprints, fonts and language by site or group. Control WebRTC and optionally block third-party trackers."
+  },
+  "actionTitle": {
+    "message": "MoeMask · Site privacy preferences"
+  }
+}

@@ -4,6 +4,7 @@
 // Each record stores one shared suffix length, prefix length and scope mask.
 // No permissions, source URLs, group names or executable content in a file.
 globalThis.MoeCompiled = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const header = 16, magic = 0x01524d4d;
   const maxBytes = 5 * 1024 * 1024, maxEntries = 200000;
   const fileLimit = header + maxBytes + 2 * maxEntries + 1;
@@ -17,7 +18,7 @@ globalThis.MoeCompiled = (() => {
     return (crc ^ -1) >>> 0;
   }
   function ensure(test) {
-    if (!test) throw Error('编译规则集损坏、超限或版本不受支持，请重新导出 .mmr 文件。');
+    if (!test) throw Error(tr('编译规则集损坏、超限或版本不受支持，请重新导出 .mmr 文件。'));
   }
   function compare(a, b) {
     for (let i = 1; i <= Math.min(a.length, b.length); i++) {

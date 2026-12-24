@@ -31,29 +31,31 @@ The browser reads the [Chrome XML](https://raw.githubusercontent.com/MoeTwT/MoeM
 
 ## Quick start
 
-Chinese labels for key controls appear in parentheses.
+**Choose your interface language.** From v0.6.6, MoeMask opens in English by default. Use **Interface language** at the top of Settings to switch between English, Simplified Chinese, Russian and Persian. Save pending edits first. Confirming the switch reloads Settings and discards unsaved changes. Reopen the popup or reload other extension pages to see the new language.
 
-1. Open a regular web page and click the mask in the toolbar. Choose **Daily** (日常) or **Reading** (阅读), then grant access to the current host. For sensitive sites, configure and authorize rules in Settings **before** visiting. Requests already sent cannot be recalled.
-2. Open **Settings → Group preferences** (分组偏好). Expand **Fingerprint preferences** (指纹偏好), choose the values you want and save. A site can inherit each group setting, override it or use the browser's native value. For example, a group can report eight logical processors while one site reports four.
-3. Under **Fingerprint protection** (防止指纹读取), choose stable media readings per site or per group. The one-click strict option disables several APIs and can interfere with sign-in, video or editing. Restore individual features for sites that need them.
-4. In **Site rules** (站点规则), select **This domain and all subdomains** (此域名及所有子域) for `example.org` to include `www.example.org` and `a.b.example.org`. You can add an exact **Native** (原生) exception for `login.example.org`. Exact-host and subdomain-only rules keep their existing scopes. Wildcards cannot cover public suffixes or shared hosting roots.
-5. In **WebRTC**, you can restrict non-proxied UDP. Firefox also lets you disable peer connections. These settings apply to the entire browser profile and may affect calls. Choose **Browser managed** (浏览器管理) to release control.
+Your interface language stays on this device. It leaves the language websites see unchanged. To change that separately, set **Request language** for a group or site.
+
+1. Open a regular web page and click the mask in the toolbar. Choose a group such as **Daily** or **Reading**, then grant access to the current host. For sensitive sites, configure and authorize rules in Settings **before** visiting. Requests already sent cannot be recalled.
+2. Open **Settings → Group preferences**. Expand **Fingerprint preferences**, choose the values you want and save. A site can inherit each group setting, override it or use the browser's native value. For example, a group can report eight logical processors while one site reports four.
+3. Under **Fingerprint protection**, choose **Stable per site** or **Stable per group**. The **Strict protection** button disables several APIs and can interfere with sign-in, video or editing. Restore individual features for sites that need them.
+4. In **Site rules**, select **Domain and all subdomains** for `example.org` to include `www.example.org` and `a.b.example.org`. You can add an exact **Native** exception for `login.example.org`. Exact-host and subdomain-only rules keep their existing scopes. Wildcards cannot cover public suffixes or shared hosting roots.
+5. In **WebRTC**, you can restrict non-proxied UDP. Firefox also lets you disable peer connections. These settings apply to the entire browser profile and may affect calls. Choose **Browser managed** to release control.
 
 **Reload open pages after saving, switching groups, revoking permissions or restoring native values.** Check the popup to see which rule matched. To try the [sample configuration](docs/example-v1.json), export a backup first. Importing replaces groups and site rules. Site permissions stay separate, so imports cannot grant access and deleting a rule leaves any grants in place.
 
 ### Custom groups
 
-From v0.6.4, choose **New group** (新建分组), name it, configure its preferences and click **Save groups** (保存分组). You can have **32 groups in total**, including the two built-in groups. Both built-ins can be renamed. Saved groups appear in the toolbar popup, site rules, domain lists, default protection and time zone settings.
+From v0.6.4, choose **New group**, name it, configure its preferences and click **Save groups**. You can have **32 groups in total**, including the two built-in groups. Both built-ins can be renamed. Saved groups appear in the toolbar popup, site rules, domain lists, default protection and time zone settings.
 
-To delete a custom group, first reassign any site rules, domain lists, default protection or time zone checks that use it. Then delete the group and save. **Undo changes** (撤销修改) discards unsaved group edits. Importing a backup cannot remove a group still used by separately stored settings. Renaming a group preserves its identity and stable media adjustments.
+To delete a custom group, first reassign any site rules, domain lists, default protection or time zone checks that use it. Click **Delete group**, then **Save groups**. **Undo changes** discards unsaved group edits. Importing a backup cannot remove a group still used by separately stored settings. Renaming a group preserves its identity and stable media adjustments.
 
 ## Match the time zone to your network exit
 
 Chrome and Firefox can use a time zone lookup service for **one group**. This is off by default. Importing a configuration does not enable network checks.
 
 1. Give the group a fixed time zone to use as a fallback and save it. Other groups keep their own settings.
-2. Under **Follow exit time zone** (跟随出口时区), choose that group and enter one to four trusted HTTPS endpoints on different hosts, one per line. New installations have no prefilled provider. Upgrading keeps your existing address. Click **Save and check** (保存并检测) and grant access to the selected hosts.
-3. After changing networks, use **Check now** (立即检测) or check again from the site's fingerprint preferences in the popup. Reload existing pages after the result changes. Explicit site settings, including the system time zone, take priority. Lists and default protection that inherit the group also inherit its time zone.
+2. Under **Follow exit time zone**, choose that group and enter one to four trusted HTTPS endpoints on different hosts, one per line. New installations have no prefilled provider. Upgrading keeps your existing address. Click **Save and check** and grant access to the selected hosts.
+3. After changing networks, use **Check now** or choose **Fingerprint preferences → Recheck exit time zone** in the popup. Reload existing pages after the result changes. Explicit site settings, including the system time zone, take priority. Lists and default protection that inherit the group also inherit its time zone.
 4. Disable automatic checks to restore the group's saved time zone and clear the local check settings and cache. You can revoke the endpoint permissions separately.
 
 ### Host your own lookup service
@@ -68,28 +70,28 @@ MoeMask checks on save, on request and roughly every 30 minutes. Startup and ext
 
 **The result reflects the route to the lookup service.** Make sure the service uses the same network exit as the sites in the group. Different routes, multiple exits and inaccurate location databases can produce inconsistent results. MoeMask does not read proxy settings or switch routes. It starts with the last successful result and keeps it if a check fails. Check the timestamp before relying on a cached result. Until the first success, it uses the group's fixed zone or UTC if unset.
 
-If Cloudflare rejects the repository URL, expand **仓库地址无效？直接复制 Worker 代码** in the time zone settings (v0.6.5+). Use **复制 Worker 代码** to copy the bundled source. Create a Hello World Worker in Cloudflare, replace its entire example in **Edit code**, deploy and check the logging settings. This route works without Git integration.
+If Cloudflare rejects the repository URL, expand **Invalid repository URL? Copy the Worker code instead** in the time zone settings (v0.6.5+). Use **Copy Worker code** to copy the bundled source. Create a Hello World Worker in Cloudflare, replace its entire example in **Edit code**, deploy and check the logging settings. This route works without Git integration.
 
 ## Default protection
 
-**Settings → Default protection** (默认保护) controls sites without a matching rule. It starts in native mode, even if you previously granted access to all sites.
+**Settings → Default protection** controls sites without a matching rule. It starts in native mode, even if you previously granted access to all sites.
 
 | Mode | Behavior on unmatched sites |
 | --- | --- |
-| Native | Leaves site preferences unchanged. Global WebRTC and tracker settings still apply. |
-| Follow a group | Inherits all current and future preferences from that group, including its identity for cross-group warnings. |
+| Keep native | Leaves site preferences unchanged. Global WebRTC and tracker settings still apply. |
+| Follow group | Inherits all current and future preferences from that group, including its identity for cross-group warnings. |
 | Stable media per site | Adjusts selected Canvas, WebGL and audio readings per hostname. Keeps native browser, OS and language values. |
-| Strict | Adds Client Hints restrictions, blocks new workers and frames, and restricts connections to the same origin. This can disrupt sign-in, payments and video. |
+| Strict protection | Adds Client Hints restrictions, blocks new workers and frames, and restricts connections to the same origin. This can disrupt sign-in, payments and video. |
 
 The order is **manual rules → domain lists → default protection**. An explicit native rule excludes a site from default protection. The popup and local fingerprint check show the source of a match. Standalone media and strict modes have no group identity. Frames and resources match their own destinations, so an external CDN may still get default protection when the main site has a native exception.
 
-Enabling default protection requires access to all HTTP and HTTPS sites. Granting it may also activate other features awaiting those permissions. Revoking all-site access pauses default protection until access returns. To turn it off permanently, choose **Native**, save and review unused permissions. The choice stays local and outside configuration backups. If it follows a group, importing new preferences for that group will change the result.
+Enabling default protection requires access to all HTTP and HTTPS sites. Granting it may also activate other features awaiting those permissions. Revoking all-site access pauses default protection until access returns. To turn it off permanently, choose **Keep native**, save and review unused permissions. The choice stays local and outside configuration backups. If it follows a group, importing new preferences for that group will change the result.
 
 Browser-internal and restricted pages may be exempt. Hosts such as IPv6 literals that cannot be entered as site rules may still match browser-wide rules.
 
 ### Rotate default media fingerprints
 
-From v0.6.3, **Default protection → Media fingerprint rotation** (媒体指纹轮换) offers **24 hours, 3 days or 7 days**. Rotation is off by default. Choose stable media per site, strict mode or a group with at least one stable media setting.
+From v0.6.3, **Default protection → Media fingerprint rotation** offers **24 hours, 3 days or 7 days**. Rotation is off by default. Choose stable media per site, strict mode or a group with at least one stable media setting.
 
 - Only unmatched sites rotate. Canvas, WebGL and audio keep their per-site or per-group scope. Explicit rules and lists keep their existing readings. Native and disabled APIs, UA, OS and time zone settings stay unchanged.
 - Enabling rotation or changing the interval produces new readings immediately for newly loaded documents. The clock starts when you save. Saving the same settings again preserves the schedule. Disabling rotation restores the original stable adjustments.
@@ -101,7 +103,7 @@ Rotation leaves cookies and signed-in sessions intact.
 
 Chrome can send a request or run an early page script before extension rules take effect, **even on ordinary HTTPS sites**. This can expose native headers or fingerprint values when restoring tabs, opening external links or starting Chrome directly on a site.
 
-For sensitive first visits, copy the MoeMask startup page URL ending in `startup.html` under **Settings → Chrome startup page** (Chrome 启动页). Under **Chrome Settings → On startup → Open a specific page or set of pages**, make it the **only** startup page. Start Chrome, wait for MoeMask to verify the configured protection and enter a full HTTP or HTTPS URL in the form. MoeMask rechecks before opening it. If verification fails, review permissions and rules, then retry.
+For sensitive first visits, copy the MoeMask startup page URL ending in `startup.html` under **Settings → Chrome startup page**. Under **Chrome Settings → On startup → Open a specific page or set of pages**, make it the **only** startup page. Start Chrome, wait for MoeMask to verify the configured protection and enter a full HTTP or HTTPS URL in the form. MoeMask rechecks before opening it. If verification fails, review permissions and rules, then retry.
 
 This check applies only to navigation through that page. It cannot delay other tabs or external links. Only authorized destinations covered by your rules receive their configured protection. MoeMask does not save the address you enter.
 
@@ -111,13 +113,13 @@ This check applies only to navigation through that page. It cannot delay other t
 
 **Firefox containers** can separate some site data. Open a tab in the target container in the current window, return to a regular web page and select **Open in Firefox container** in the popup. After granting permission, choose by tab position and container number. MoeMask opens the current origin's home page in a new tab. It keeps the port and drops credentials, paths, queries and fragments. The original tab and session stay open. Only other containers already open in the same window are available. Private windows are excluded. The target container may already have a signed-in session. Extension rules and network routes can be shared.
 
-Under **Settings → Identity separation and link warnings** (身份隔离与跳转提醒), enable warnings for cross-group links and optionally for ungrouped or partially authorized destinations. Both are off by default. After an authorized, grouped top-level HTTP(S) page loads, hovering over, pressing or focusing an external link triggers a local check. Only the destination hostname goes to the extension's background process. The current document caches up to 64 results. You may also see a prompt if the check is still pending when you click. Cancel stops that ordinary click. Confirm lets the browser handle the original link.
+Under **Settings → Identity separation and link warnings**, enable warnings for cross-group links and optionally for ungrouped or partially authorized destinations. Both are off by default. After an authorized, grouped top-level HTTP(S) page loads, hovering over, pressing or focusing an external link triggers a local check. Only the destination hostname goes to the extension's background process. The current document caches up to 64 results. You may also see a prompt if the check is still pending when you click. Cancel stops that ordinary click. Confirm lets the browser handle the original link.
 
 Warnings cannot cover script navigation, address-bar entries, forms, prefetches, redirects, context menus, frames or early clicks. Sites can interfere, and browsers may suppress prompts. Reload after changing settings. Use separate profiles when you need to keep sessions apart.
 
 ### Group privacy templates
 
-Expand **Privacy templates** (隐私模板), preview a template, apply it to the form, review the settings and save the group. A template replaces the group's fingerprint protection fields. Sites that inherit those fields will change. Site overrides, UA, hardware, language and font preferences remain intact. Global WebRTC, tracker blocking and link warnings have separate controls. Applying a template requests no additional permissions.
+Expand **Privacy templates**, preview a template, apply it to the form, review the settings and save the group. A template replaces the group's fingerprint protection fields. Sites that inherit those fields will change. Site overrides, UA, hardware, language and font preferences remain intact. Global WebRTC, tracker blocking and link warnings have separate controls. Applying a template requests no additional permissions.
 
 | Template | Group preferences | Compatibility |
 | --- | --- | --- |
@@ -133,7 +135,7 @@ MoeMask checks the browser's stored request rules and page scripts after updates
 
 ## Third-party tracker blocking
 
-Under **Settings → Third-party tracker blocking** (第三方跟踪拦截), review the bundled list and enable blocking. This is off by default. It needs access to all HTTP and HTTPS sites, which can activate other rules awaiting access. After disabling blocking, review retained permissions in Settings.
+Under **Settings → Third-party tracker blocking**, review the bundled list and click **Enable blocking**. This is off by default. It needs access to all HTTP and HTTPS sites, which can activate other rules awaiting access. After disabling blocking, review retained permissions in Settings.
 
 - The browser blocks matching third-party subresources and frames before sending requests. Direct visits, same-site traffic, first-party forwarding, unlisted destinations, restricted pages and some background requests can still transmit information.
 - Enter one domain per line in **Extra targets** or **Initiator exceptions**. Each entry includes its subdomains. Each field accepts up to 500 entries. For example, block `metrics.example.org` or exempt requests initiated directly by `shop.example.net`. A frame can initiate its own requests. Save changes and reload.
@@ -144,17 +146,17 @@ Under **Settings → Third-party tracker blocking** (第三方跟踪拦截), rev
 
 You can restrict **third-party scripts** and **third-party frames** independently. Both controls are off by default. Enabling either extends blocking beyond the list. The browser compares the immediate initiator with the destination. Same-site subdomains may still load. These controls leave inline scripts, existing workers and already loaded resources alone.
 
-Prefer **paired exceptions** (配对例外). Enter `shop.example.org login.example.net` on one line to allow requests from the first domain to the second, including subdomains on both ends. Add up to 100 pairs. Each pair applies to list blocking and both resource restrictions. A frame that sends its own requests may need another pair. Use a broad initiator exception only when you want to allow all third-party requests from that site.
+Prefer **paired exceptions**. Enter `shop.example.org login.example.net` on one line to allow requests from the first domain to the second, including subdomains on both ends. Add up to 100 pairs. Each pair applies to list blocking and both resource restrictions. A frame that sends its own requests may need another pair. Use a broad initiator exception only when you want to allow all third-party requests from that site.
 
-For troubleshooting, open **Request analysis** (请求分析) in the popup, select an authorized tab and start analysis. Grant the optional permission, return to the target tab and reload it. MoeMask counts requests by resource host and type. It discards URL paths, query strings, headers, bodies and cookies. Closing the analysis page clears results. Analysis stops on an origin change, tab closure, permission change, two minutes of activity or 500 distinct combinations. You can revoke observation permission at the bottom of the analysis page. Cached, blocked, unauthorized or background requests may be missing. Counts cannot establish whether a specific tracker succeeded or a request was blocked.
+For troubleshooting, open **Request analysis** in the popup, select an authorized tab and start analysis. Grant the optional permission, return to the target tab and reload it. MoeMask counts requests by resource host and type. It discards URL paths, query strings, headers, bodies and cookies. Closing the analysis page clears results. Analysis stops on an origin change, tab closure, permission change, two minutes of activity or 500 distinct combinations. You can revoke observation permission at the bottom of the analysis page. Cached, blocked, unauthorized or background requests may be missing. Counts cannot establish whether a specific tracker succeeded or a request was blocked.
 
 ## Domain lists
 
 A site can load fonts, video and API responses from unrelated domains. A rule for `example.org` cannot cover fonts from `cdn.example.net`. Put both domains in a list to apply the same group preferences.
 
-1. Go to **Settings → Domain lists → Add list** (域名规则集 → 添加规则集) and select a group.
+1. Go to **Settings → Domain lists → Add list** and select a group.
 2. Choose a local file or select an online category, enter its name and review the download URL.
-3. Load the preview, search for domains and review skipped entries, coverage and permissions. Choose **Authorize and apply**, wait for completion and reload open pages. To update, open the saved list and load a fresh preview. Deleting a list leaves host permissions in place.
+3. Load the preview, search for domains and review skipped entries, coverage and permissions. Choose **Grant access and apply**, wait for completion and reload open pages. To update, choose **View / reassign** and load a fresh preview. Deleting a list leaves host permissions in place.
 
 Domain lists select privacy preferences. They leave network routing and third-party blocking to separate controls. UA and request language follow the **destination domain** for authorized navigations and resources, including fonts, images, scripts and APIs. Frame settings also govern frame navigation. The browser may require access to the initiator. Cached files might never make a new request. To inspect headers, disable the browser cache and reload.
 
@@ -186,7 +188,7 @@ Import `.mmr` directly in the browser. Convert `.mrs` offline first. The compile
 
 - **Configure first.** Set up permissions and site rules before visiting. Use separate browser profiles to keep accounts, cookies, site data and registered services apart.
 - **Check platform hints.** Since v0.2.4, setting a browser, OS, screen or memory value also restricts Client Hints, including for existing rules. Select macOS, reload and inspect fresh requests in the browser's Network panel. Authorized matching requests should omit `Sec-CH-UA-Platform` and `Sec-CH-UA`. The local check should report `userAgentData` as unavailable on the target page. To restore native behavior, reset the linked preferences and the independent Client Hints control.
-- **Check frames separately.** Authorized frames match their own URLs by default. Choose **Top level only** to narrow page script coverage. Block frames on sites that work without them or restrict new workers on sites you distrust. Existing services, unauthorized destinations and special frames can still expose native values.
+- **Check frames separately.** Authorized frames match their own URLs by default. Choose **Top-level page only** to narrow page script coverage. Block frames on sites that work without them or restrict new workers on sites you distrust. Existing services, unauthorized destinations and special frames can still expose native values.
 - **Use the least disruptive network controls.** Under **Fingerprint protection → Network and scripts**, the default follows the site's policy. **Same-origin connections only** restricts cross-origin fetch, XHR and WebSocket requests. Third-party scripts, fonts and images may still load. Some APIs and video may fail.
 - **Try static reading for articles.** An additional content security policy blocks page scripts, frames, new workers, network connections and form submission. It permits same-origin images, fonts and styles, plus inline styles and data images. Script-dependent pages may appear blank. Navigation, some resource loads, cookies and existing services remain available. Restore the site's policy and reload to undo this mode.
 
@@ -194,7 +196,7 @@ MoeMask cannot hide your network exit, browser engine or signed-in identity. Sit
 
 ## Local fingerprint check
 
-Open **Fingerprint check** (指纹检测) from the popup or Settings, choose an environment and start the check. The local extension environment shows readings without site preferences. An authorized web tab shows what its top-level scripts can see. Reload that tab first if you changed any rules.
+Open **Fingerprint check** from the popup or Settings, choose an environment and click **Start check**. The local extension environment shows readings without site preferences. An authorized web tab shows what its top-level scripts can see. Reload that tab first if you changed any rules.
 
 The report compares your target settings, rule status and measured values. It checks UA against browser engine and major version, language against `Intl`, and screen dimensions against CSS. It also shows platform, time zone, hardware and Client Hints. For mismatches, check permissions and reload before testing again.
 
@@ -208,9 +210,9 @@ MoeMask does not upload or persist results, sample existing page canvases or acc
 
 Media protection is off by default. Each site can override its group. The two stable modes change only Canvas, WebGL and Web Audio settings.
 
-- **Per site** uses the matching rule and actual hostname. Subdomains under one rule can get different adjustments. Port, path and protocol have no effect. Switching rules can change the result.
-- **Per group** shares adjustments within a group. Renaming the group preserves them. Sites in the same group may find it easier to link visits.
-- **One-click strict protection** enables the six restrictions listed below and leaves **Network and scripts** unchanged. It may disrupt sign-in, maps, games, audio or exports.
+- **Stable per site** uses the matching rule and actual hostname. Subdomains under one rule can get different adjustments. Port, path and protocol have no effect. Switching rules can change the result.
+- **Stable per group** shares adjustments within a group. Renaming the group preserves them. Sites in the same group may find it easier to link visits.
+- **Strict protection** enables the six restrictions listed below and leaves **Network and scripts** unchanged. It may disrupt sign-in, maps, games, audio or exports.
 
 MoeMask generates a random key locally and keeps it separate from your configuration. Adjustments normally survive reloads and restarts. Reinstallation, clearing extension data or importing settings in another browser can produce different results. Exports exclude the key.
 

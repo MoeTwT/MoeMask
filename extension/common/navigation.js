@@ -1,6 +1,7 @@
 'use strict';
 
 globalThis.MoeNavigation = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   function settings(raw) {
     const enabled = raw?.enabled === true;
     return {enabled, unknown: enabled && raw.unknown === true};
@@ -30,7 +31,8 @@ globalThis.MoeNavigation = (() => {
 
   // Runs only in the isolated top frame. Do not rewrite, replay or follow any
   // URL here. Confirm synchronously so the browser still owns the original click.
-  function install(expectedHost) {
+  function install(expectedHost, prompts = {}) {
+    const tr = message => prompts[message] ?? message;
     if (location.hostname !== expectedHost) return false;
     const runtime = (globalThis.browser ?? chrome).runtime;
     const key = '__moeLinks';
@@ -75,10 +77,10 @@ globalThis.MoeNavigation = (() => {
       if (!host) return;
       const result = cache.get(host);
       if (result === 'pass') return;
-      const reason = result === 'cross' ? '目标属于另一个分组。' :
-        result === 'unknown' ? '目标未归组或未授权。' : '暂未确认目标分组。';
+      const reason = result === 'cross' ? tr('目标属于另一个分组。') :
+        result === 'unknown' ? tr('目标未归组或未授权。') : tr('暂未确认目标分组。');
       if (!confirm('MoeMask · ' + reason + '\n' + expectedHost + ' → ' + host +
-          '\n继续会使用当前浏览器的登录状态。要打开链接吗？')) {
+          tr('\n继续会使用当前浏览器的登录状态。要打开链接吗？'))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -90,10 +92,15 @@ globalThis.MoeNavigation = (() => {
     globalThis[key] = clear;
     return true;
   }
-  return Object.freeze({settings, group, decision, install});
+  function prompts() {
+    return Object.fromEntries(['目标属于另一个分组。', '目标未归组或未授权。', '暂未确认目标分组。',
+      '\n继续会使用当前浏览器的登录状态。要打开链接吗？'].map(key => [key, tr(key)]));
+  }
+  return Object.freeze({settings, group, decision, install, prompts});
 })();
 
 if (typeof document !== 'undefined' && document.getElementById('identities')) (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {api, $} = MoeUI;
   const enabled = $('linkWarnings'), unknown = $('warnUnknown'), status = $('navigationStatus');
   async function show() {
@@ -102,10 +109,10 @@ if (typeof document !== 'undefined' && document.getElementById('identities')) ((
     unknown.checked = opts.unknown;
     enabled.disabled = false;
     unknown.disabled = !opts.enabled;
-    status.textContent = opts.enabled ? '已开启提醒' : '已关闭';
+    status.textContent = opts.enabled ? tr('已开启提醒') : tr('已关闭');
   }
   function failure() {
-    status.textContent = '无法确认，请刷新设置';
+    status.textContent = tr('无法确认，请刷新设置');
   }
   enabled.onchange = unknown.onchange = async () => {
     enabled.disabled = unknown.disabled = true;

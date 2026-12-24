@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" class="localizing">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="x-dns-prefetch-control" content="off">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>关于 MoeMask</title>
   <link rel="icon" href="icons/48.png">
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="about.css">
-  <script defer src="updates.js"></script>
-  <script defer src="about.js"></script>
+  <link rel="stylesheet" href="locale.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="page.js" data-modules="updates.js about.js"></script>
 </head>
 <body>
   <header class="top">

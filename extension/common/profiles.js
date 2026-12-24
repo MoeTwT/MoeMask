@@ -3,6 +3,7 @@
 // Shared by the package builder and the extension. Only packaged, enumerated
 // values become script names. No user-provided source runs in a web page.
 globalThis.MoeProfiles = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {fingerprints, identity, patterns} = MoeRules;
   const scriptFields = ['screen', 'timezone', 'cpu', 'memory', 'touch',
     'hints', 'workers', 'canvas', 'webgl', 'audio'];
@@ -111,13 +112,13 @@ globalThis.MoeProfiles = (() => {
     }
     for (const field of scriptFields) {
       if (field === 'timezone' && prefs.timezone && !Object.hasOwn(fingerprints.timezone, prefs.timezone)) {
-        if (!MoeExitZone.zones.includes(prefs.timezone)) throw Error('未知时区');
+        if (!MoeExitZone.zones.includes(prefs.timezone)) throw Error(tr('未知时区'));
         result.js.push(file('zone', prefs.timezone), 'profiles/zone-apply.js');
       } else if (prefs[field] && !fixedScopes.includes(prefs[field])) result.js.push(file(field, prefs[field]));
     }
     const choices = fixedChoices(config, rule);
     function appendValue(scope, seed) {
-      if (!Number.isInteger(seed)) throw new Error('缺少本地媒体指纹设置。');
+      if (!Number.isInteger(seed)) throw new Error(tr('缺少本地媒体指纹设置。'));
       for (let i = 0; i < 8; i++) {
         result.js.push(file('seed', scope + '-' + i + '-' + ((seed >>> (28 - 4 * i)) & 15)));
       }

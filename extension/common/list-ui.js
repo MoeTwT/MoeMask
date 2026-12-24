@@ -1,6 +1,7 @@
 'use strict';
 
 (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {api, $, read, node} = MoeUI;
   const {source, parse, validate, permissions, all, maxBytes, displayName, onlinePrefix} = MoeLists;
   let items = [], preview, busy = false;
@@ -10,7 +11,7 @@
   impact.id = 'listImpact';
   impact.setAttribute('aria-live', 'polite');
   $('listScope').after(broad, impact);
-  const review = node('button', '检查并收回多余授权', 'link');
+  const review = node('button', tr('检查并收回多余授权'), 'link');
   review.onclick = () => MoeAccess.review();
   review.hidden = true;
   $('listStatus').after(review);
@@ -54,7 +55,7 @@
       return;
     }
     if (!$('category').value.trim()) {
-      $('sourceUrl').textContent = '输入分类名后，这里将显示完整下载地址。';
+      $('sourceUrl').textContent = tr('输入分类名后，这里将显示完整下载地址。');
       return;
     }
     try { $('sourceUrl').textContent = source($('category').value); }
@@ -70,8 +71,8 @@
     $('categoryBox').hidden = !meta;
     $('listFileBox').hidden = meta;
     $('listHelp').textContent = meta ?
-      '点击「加载预览」时从 raw.githubusercontent.com 下载 .list，GitHub 可看到分类名和连接来源。仅手动更新。' :
-      '支持 .mmr 编译包、.list、纯文本和简单 YAML。文本最多 5 MB。普通域名精确匹配，+.example.org 包含根域及子域。';
+      tr('点击「加载预览」时从 raw.githubusercontent.com 下载 .list，GitHub 可看到分类名和连接来源。仅手动更新。') :
+      tr('支持 .mmr 编译包、.list、纯文本和简单 YAML。文本最多 5 MB。普通域名精确匹配，+.example.org 包含根域及子域。');
   }
 
   function sample() {
@@ -81,7 +82,7 @@
       if (line.includes(query)) result.push(line);
       if (result.length === 80) break;
     }
-    $('listSample').textContent = result.join('\n') || '没有匹配的条目';
+    $('listSample').textContent = result.join('\n') || tr('没有匹配的条目');
   }
 
   function download({name, text, compiled}) {
@@ -97,7 +98,7 @@
 
   function details(title, entries) {
     const box = node('details');
-    box.append(node('summary', title + ' · ' + entries.length), node('p', entries.join('、')));
+    box.append(node('summary', title + ' · ' + entries.length), node('p', entries.join(tr('、'))));
     impact.append(box);
   }
 
@@ -107,24 +108,24 @@
     const empty = !preview.count;
     $('applyList').disabled = $('exportList').disabled = empty;
     if (empty) {
-      $('listScope').textContent = '已跳过所有条目，请逐项选择需要保留的域名。';
+      $('listScope').textContent = tr('已跳过所有条目，请逐项选择需要保留的域名。');
       return;
     }
     const requested = permissions(preview);
     const {added, activated} = MoeLists.impact(deps, grants, requested);
     $('listScope').textContent = (requested === all ?
-      '超过 80 条，需要授权所有 HTTP 和 HTTPS 网站。仅对匹配目标应用规则。' :
-      '仅请求列表内网站的 HTTP 和 HTTPS 访问权限。') + '下方显示前 80 条匹配结果。';
-    if (added.length) details('需新增的网站权限', added);
-    else impact.append(node('p', '当前授权已覆盖本次申请。'));
-    if (activated.length) details('授权可能同时恢复以下项目', activated);
+      tr('超过 80 条，需要授权所有 HTTP 和 HTTPS 网站。仅对匹配目标应用规则。') :
+      tr('仅请求列表内网站的 HTTP 和 HTTPS 访问权限。')) + tr('下方显示前 80 条匹配结果。');
+    if (added.length) details(tr('需新增的网站权限'), added);
+    else impact.append(node('p', tr('当前授权已覆盖本次申请。')));
+    if (activated.length) details(tr('授权可能同时恢复以下项目'), activated);
     const group = $('listGroup').value;
     const conflicts = MoeLists.overlaps(preview, [...config.rules, ...items.filter(item => item.name !== preview.name)]
       .filter(item => item.group !== group));
     if (conflicts.length) {
-      details('与其他分组或原生规则重叠', conflicts.map(item =>
-        (item.host ? MoeUI.ruleName(item) : displayName(item.name)) + '（' + (config.groups[item.group]?.name ?? '原生') + '）'));
-      impact.append(node('p', '手动规则优先。列表之间先匹配精确域名，再匹配最具体的后缀，同等范围以新应用的为准。'));
+      details(tr('与其他分组或原生规则重叠'), conflicts.map(item =>
+        (item.host ? MoeUI.ruleName(item) : displayName(item.name)) + tr('（') + (config.groups[item.group]?.name ?? tr('原生')) + tr('）')));
+      impact.append(node('p', tr('手动规则优先。列表之间先匹配精确域名，再匹配最具体的后缀，同等范围以新应用的为准。')));
     }
   }
 
@@ -137,18 +138,18 @@
     broad.hidden = !result.broad.length;
     broad.open = false;
     if (result.broad.length) {
-      const label = node('label', '仅保留选中的后缀，含其下所有网站。使用 Ctrl 或 ⌘ 可多选。');
+      const label = node('label', tr('仅保留选中的后缀，含其下所有网站。使用 Ctrl 或 ⌘ 可多选。'));
       for (const host of result.broad) choices.add(new Option(host, host, false, saved));
       label.append(choices);
-      broad.append(node('summary', '公共后缀或托管域 · ' + result.broad.length +
-        (saved ? ' 个，沿用已保存范围' : ' 个，默认全部跳过')), label);
+      broad.append(node('summary', tr('公共后缀或托管域 · ') + result.broad.length +
+        (saved ? tr(' 个，沿用已保存范围') : tr(' 个，默认全部跳过'))), label);
     }
     function recalculate() {
       const selected = new Set(Array.from(choices.selectedOptions, option => option.value));
       preview = {name, ...MoeLists.selectBroad(result, selected)};
-      $('listSummary').textContent = displayName(name) + ' · 保留 ' + preview.count.toLocaleString() +
-        ' 条 · 跳过 ' + preview.skipped + ' 条 · 重复 ' + preview.duplicates + ' 条' +
-        (replace ? ' · 将替换同名规则集' : '');
+      $('listSummary').textContent = displayName(name) + tr(' · 保留 ') + preview.count.toLocaleString() +
+        tr(' 条 · 跳过 ') + preview.skipped + tr(' 条 · 重复 ') + preview.duplicates + tr(' 条') +
+        (replace ? tr(' · 将替换同名规则集') : '');
       showImpact();
       sample();
       $('listPreview').hidden = false;
@@ -162,10 +163,10 @@
     const remote = $('listSource').value === 'meta';
     if (!remote) {
       const file = $('listFile').files[0];
-      if (!file) throw Error('请选择本地规则集。');
-      if (/\.mrs$/i.test(file.name)) throw Error('请先用项目的离线编译工具将 .mrs 域名规则转为 .mmr。');
+      if (!file) throw Error(tr('请选择本地规则集。'));
+      if (/\.mrs$/i.test(file.name)) throw Error(tr('请先用项目的离线编译工具将 .mrs 域名规则转为 .mmr。'));
       const binary = /\.mmr$/i.test(file.name);
-      if (file.size > (binary ? MoeCompiled.fileLimit : maxBytes)) throw Error('列表过大，请选择较小的文件。');
+      if (file.size > (binary ? MoeCompiled.fileLimit : maxBytes)) throw Error(tr('列表过大，请选择较小的文件。'));
       const data = await file.arrayBuffer();
       showPreview(file.name, binary ? MoeLists.binaryPreview(new Uint8Array(data)) :
         parse(new TextDecoder('utf-8', {fatal: true}).decode(data)));
@@ -174,17 +175,17 @@
       const origins = ['https://raw.githubusercontent.com/*'];
       if (!MoeAccess.confirmGrant(origins)) return;
       const granted = await api.permissions.request({origins});
-      if (!granted) throw Error('没有下载权限，可改用本地文件。');
+      if (!granted) throw Error(tr('没有下载权限，可改用本地文件。'));
       review.hidden = false;
-      status('正在下载域名列表…');
+      status(tr('正在下载域名列表…'));
       let response;
       try {
         response = await fetch(url, {credentials: 'omit', redirect: 'error', cache: 'no-store',
           referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(30000)});
       } catch {
-        throw Error('无法连接到 GitHub。可下载 .list 文件后选择「本地文件」导入。');
+        throw Error(tr('无法连接到 GitHub。可下载 .list 文件后选择「本地文件」导入。'));
       }
-      if (!response.ok) throw Error('下载失败（HTTP ' + response.status + '），请检查分类名或使用本地文件。');
+      if (!response.ok) throw Error(tr('下载失败（HTTP ') + response.status + tr('），请检查分类名或使用本地文件。'));
       const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', {fatal: true});
       let size = 0, text = '';
       while (true) {
@@ -193,14 +194,14 @@
         size += value.byteLength;
         if (size > maxBytes) {
           await reader.cancel();
-          throw Error('列表超过 5 MB，请换用较小的分类。');
+          throw Error(tr('列表超过 5 MB，请换用较小的分类。'));
         }
         text += decoder.decode(value, {stream: true});
       }
       ({origins: grants = []} = await api.permissions.getAll());
       showPreview(onlinePrefix + url.split('/').pop().slice(0, -5), parse(text + decoder.decode()));
     }
-    status('请核对列表和分组，再授权应用。');
+    status(tr('请核对列表和分组，再授权应用。'));
   }
 
   async function saved() {
@@ -216,12 +217,12 @@
 
   async function commit(packed, deleting = false) {
     const previous = await saved();
-    if (!unchanged(previous, items)) throw Error('规则集已在其他页面更改，请刷新后重试。');
-    status('正在应用规则集，请勿关闭设置页。自定义大型列表可能需要较长时间…');
+    if (!unchanged(previous, items)) throw Error(tr('规则集已在其他页面更改，请刷新后重试。'));
+    status(tr('正在应用规则集，请勿关闭设置页。自定义大型列表可能需要较长时间…'));
     review.hidden = false;
     const current = await read();
     if (packed.some(item => !MoeRules.isGroup(item.group, current.groups))) {
-      throw Error('分组已变动，请重新选择。');
+      throw Error(tr('分组已变动，请重新选择。'));
     }
     await api.storage.local.set({domainLists: packed});
     const state = await api.runtime.sendMessage({type: 'refresh'}).catch(() => null);
@@ -230,17 +231,17 @@
         reset();
         $('listPanel').hidden = true;
         await render();
-        throw Error(state?.error || '规则集已更改，无法确认生效状态。请刷新后检查。');
+        throw Error(state?.error || tr('规则集已更改，无法确认生效状态。请刷新后检查。'));
       }
       await api.storage.local.set({domainLists: previous});
       const restored = await api.runtime.sendMessage({type: 'refresh'});
       await render();
-      throw Error(restored.error || '应用失败，已恢复之前的规则集。请核对多余授权。');
+      throw Error(restored.error || tr('应用失败，已恢复之前的规则集。请核对多余授权。'));
     }
     reset();
     $('listPanel').hidden = true;
     await render();
-    status('规则集已更新。请刷新已打开的网站。删除规则集后可在上方权限列表中撤回授权。');
+    status(tr('规则集已更新。请刷新已打开的网站。删除规则集后可在上方权限列表中撤回授权。'));
   }
 
   async function apply() {
@@ -249,7 +250,7 @@
     const checked = validate([...items.filter(old => old.name !== item.name), item], items, config.groups);
     const origins = permissions(preview);
     if (!MoeAccess.confirmGrant(origins)) return;
-    if (!await api.permissions.request({origins})) throw Error('没有获得授权，未更改规则集。');
+    if (!await api.permissions.request({origins})) throw Error(tr('没有获得授权，未更改规则集。'));
     review.hidden = false;
     await commit(MoeLists.serialize(checked));
   }
@@ -273,10 +274,10 @@
       const row = node('div', '', 'entry card');
       const label = node('div');
       label.append(node('strong', displayName(item.name)), node('p', groups[item.group].name + ' · ' +
-        (item.lines?.length ?? item.text.split('\n').length).toLocaleString() + ' 条' +
-        (item.compiled ? ' · 已编译' : '') + (granted ? '' : ' · 授权不完整，已暂停')));
+        (item.lines?.length ?? item.text.split('\n').length).toLocaleString() + tr(' 条') +
+        (item.compiled ? tr(' · 已编译') : '') + (granted ? '' : tr(' · 授权不完整，已暂停'))));
       const tools = node('div', '', 'tools');
-      tools.append(button('查看 / 改组', () => {
+      tools.append(button(tr('查看 / 改组'), () => {
         reset();
         $('listPanel').hidden = false;
         $('listGroup').value = item.group;
@@ -285,10 +286,10 @@
         showSource();
         showPreview(item.name, item.compiled ?
           MoeLists.binaryPreview(MoeCompiled.bytes(item.compiled)) : parse(item.text), true);
-        status('当前为已保存的内容。重新加载预览可更新列表。');
+        status(tr('当前为已保存的内容。重新加载预览可更新列表。'));
         $('listPanel').scrollIntoView({block: 'nearest'});
-      }), button('导出 .mmr', () => download(item)), button('删除', () => {
-        if (confirm('删除规则集「' + displayName(item.name) + '」？浏览器授权将保留。')) {
+      }), button(tr('导出 .mmr'), () => download(item)), button(tr('删除'), () => {
+        if (confirm(tr('删除规则集「') + displayName(item.name) + tr('」？浏览器授权将保留。'))) {
           return commit(MoeLists.serialize(items.filter(other => other !== item)), true);
         }
       }));

@@ -1,0 +1,8 @@
+{
+  "description": {
+    "message": "为网站和分组设置指纹、字体和语言，管理 WebRTC，按需拦截第三方跟踪请求。"
+  },
+  "actionTitle": {
+    "message": "MoeMask · 站点隐私偏好"
+  }
+}

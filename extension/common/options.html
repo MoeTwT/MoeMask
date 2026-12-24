@@ -1,23 +1,13 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" class="localizing">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>设置 · MoeMask</title>
   <link rel="stylesheet" href="ui.css">
-  <script defer src="psl.js"></script>
-  <script defer src="rules.js"></script>
-  <script defer src="ui.js"></script>
-  <script defer src="compiled.js"></script>
-  <script defer src="lists.js"></script>
-  <script defer src="templates.js"></script>
-  <script defer src="exit-zone.js"></script>
-  <script defer src="options.js"></script>
-  <script defer src="exit-zone-ui.js"></script>
-  <script defer src="navigation.js"></script>
-  <script defer src="list-ui.js"></script>
-  <script defer src="tracking.js"></script>
-  <script defer src="tracking-ui.js"></script>
+  <link rel="stylesheet" href="locale.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="page.js" data-modules="psl.js rules.js ui.js compiled.js lists.js templates.js exit-zone.js options.js exit-zone-ui.js navigation.js list-ui.js tracking.js tracking-ui.js"></script>
 </head>
 <body class="options">
   <header class="top">
@@ -37,7 +27,17 @@
     </div>
   </header>
   <main class="wrap">
-    <h1>隐私设置</h1>
+    <div class="preferencesTitle">
+      <h1>隐私设置</h1>
+      <label for="uiLanguage"><span id="uiLanguageLabel">Language</span>
+        <select id="uiLanguage" dir="ltr" autocomplete="off">
+          <option value="en" lang="en">English</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="ru" lang="ru">Русский</option>
+          <option value="fa" lang="fa">فارسی</option>
+        </select>
+      </label>
+    </div>
     <p>分组与规则只保存在本机。导出的文件包含站点域名，请妥善保管。</p>
     <div id="notice" role="status" hidden></div>
     <form id="groups">

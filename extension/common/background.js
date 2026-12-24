@@ -1,9 +1,11 @@
 'use strict';
 
+if (typeof importScripts === 'function' && typeof location !== 'undefined') importScripts('i18n.js');
 if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js', 'exit-zone.js');
 if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) importScripts('accelerate.js');
 
 (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const api = globalThis.browser ?? chrome;
   const rules = globalThis.MoeRules;
   const dnr = api.declarativeNetRequest;
@@ -56,7 +58,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         obsolete.push(old.id);
       }
     }
-    if (verify && (obsolete.length || wanted.size || updates.length)) throw Error('页面脚本校验失败');
+    if (verify && (obsolete.length || wanted.size || updates.length)) throw Error(tr('页面脚本校验失败'));
     if (obsolete.length || wanted.size) await setReady();
     if (updates.length) await api.scripting.updateContentScripts(updates);
     if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
@@ -92,26 +94,26 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const old = await dnr.getSessionRules();
     if (sameHeaders(old, ready)) return;
     await dnr.updateSessionRules({removeRuleIds: old.map(r => r.id), addRules: ready});
-    if (!sameHeaders(await dnr.getSessionRules(), ready)) throw Error('启动规则校验失败');
+    if (!sameHeaders(await dnr.getSessionRules(), ready)) throw Error(tr('启动规则校验失败'));
   }
 
   async function install(plan, progress) {
-    progress.phase = 'UA、语言及隐私请求规则';
+    progress.phase = tr('UA、语言及隐私请求规则');
     let current = await headers();
     if (!sameHeaders(current, plan.headers)) {
       if (plan.headers.length > dnr.MAX_NUMBER_OF_DYNAMIC_RULES ||
           plan.headers.filter(r => r.condition.regexFilter).length > dnr.MAX_NUMBER_OF_REGEX_RULES) {
-        throw Error('网络规则超限');
+        throw Error(tr('网络规则超限'));
       }
       await setReady();
       // Updating DNR is atomic. If rejected, the old scripts are still untouched.
       await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
       current = await headers();
-      if (!sameHeaders(current, plan.headers)) throw Error('网络规则校验失败');
+      if (!sameHeaders(current, plan.headers)) throw Error(tr('网络规则校验失败'));
     }
-    progress.phase = '页面指纹';
+    progress.phase = tr('页面指纹');
     const scripts = await syncScripts(plan.scripts);
-    progress.phase = '启动保护';
+    progress.phase = tr('启动保护');
     if (globalThis.MoeAccelerate) await setReady(MoeReadyRules(plan.headers));
     return [current, scripts];
   }
@@ -170,7 +172,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     if (!await api.permissions.contains({origins: MoeLists.all})) return scripts;
     const read = async file => {
       const response = await fetch(api.runtime.getURL('fast/' + file));
-      if (!response.ok) throw Error('域名索引读取失败');
+      if (!response.ok) throw Error(tr('域名索引读取失败'));
       return response.text();
     };
     const ids = JSON.parse(await read('ids.json'));
@@ -212,7 +214,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     if (input && saved?.input === input && Array.isArray(saved.active)) {
       const [installed, scripts] = await Promise.all([headers(), registered()]);
       if (await proof(input, saved.active, installed, scripts) === saved.digest) {
-        progress.phase = '启动保护';
+        progress.phase = tr('启动保护');
         await setReady(MoeReadyRules(installed));
         next.active = saved.active;
         next.receipt = saved;
@@ -253,7 +255,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       MoeExitZone.zones.includes(verified.zone.value) ? verified.zone : requestedZone;
     const previous = await prepare(old, items, restoreDefault ? fallback : null, previousZone, verified.rotation);
     if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
-      throw Error('无可恢复规则');
+      throw Error(tr('无可恢复规则'));
     }
     const restoredRefs = await references(previous.items);
     await activate(previous, {}, restoredRefs);
@@ -274,8 +276,9 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   }
 
   async function load() {
+    await globalThis.MoeI18n?.ready;
     let verified;
-    const progress = {phase: '站点配置'};
+    const progress = {phase: tr('站点配置')};
     try {
       const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback', 'exitZone', 'fallbackRotation']);
       navigation = MoeNavigation.settings(data.navigation);
@@ -290,16 +293,16 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       }
       const refs = await references(next.items);
       await activate(next, progress, refs, verified?.receipt);
-      progress.phase = '恢复记录';
+      progress.phase = tr('恢复记录');
       await checkpoint(next, refs, verified);
       context = next;
     } catch {
-      const error = progress.phase + '加载失败。';
+      const error = progress.phase + tr('加载失败。');
       try {
         if (!verified) throw Error();
         const previous = await restore(verified);
         context = {...previous, protection: 'partial', recovered: true,
-          error: error + '已恢复仍获授权的旧偏好。请检查权限、规则数量并重新保存。'};
+          error: error + tr('已恢复仍获授权的旧偏好。请检查权限、规则数量并重新保存。')};
       } catch {
         const cleanup = await Promise.allSettled([syncScripts([]), setReady(), (async () => {
           const old = await headers();
@@ -307,8 +310,8 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         })()]);
         const stale = cleanup.some(item => item.status === 'rejected');
         context = {config: rules.defaults(), granted: [], active: [], protection: 'failed',
-          error: error + (stale ? '旧规则可能仍在生效，请停用扩展后重试。' :
-            '站点保护已停用。请检查权限和规则数量。')};
+          error: error + (stale ? tr('旧规则可能仍在生效，请停用扩展后重试。') :
+            tr('站点保护已停用。请检查权限和规则数量。'))};
       }
     }
   }
@@ -373,12 +376,12 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
           font = choice.font;
           state.fingerprintReady = Boolean(context.active[index] && !error);
           if ((choice.ua || choice.os) && !rules.identity(choice.ua, choice.os, globalThis.navigator?.userAgent)) {
-            state.error ||= '未能推断身份预设，请同时选择 UA 和系统。';
+            state.error ||= tr('未能推断身份预设，请同时选择 UA 和系统。');
             state.fingerprintReady = false;
           }
           state.languageReady = Boolean(choice.language && !error);
         } else {
-          state.error ||= '尚未授予此站点所需的访问权限。';
+          state.error ||= tr('尚未授予此站点所需的访问权限。');
         }
       }
     }
@@ -386,9 +389,9 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     if (navigation.enabled && hostname && MoeNavigation.group(context, hostname)) {
       const [installed] = await api.scripting.executeScript({
         target: {tabId: tab.id, frameIds: [0]}, world: 'ISOLATED',
-        func: MoeNavigation.install, args: [hostname],
+        func: MoeNavigation.install, args: [hostname, MoeNavigation.prompts()],
       }).catch(() => []);
-      state.navigation = installed?.result ? '已启用跨组链接提醒' : '链接提醒未加载，请刷新网页。';
+      state.navigation = installed?.result ? tr('已启用跨组链接提醒') : tr('链接提醒未加载，请刷新网页。');
     } else if (cleanup) {
       await api.tabs.sendMessage(tab.id, {type: 'clearNavigation'}, {frameId: 0}).catch(() => {});
     }
@@ -399,7 +402,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         });
         state.fontApplied = result?.result === true;
       } catch {
-        state.error ||= '此页面无法应用字体，请检查权限或刷新网页。';
+        state.error ||= tr('此页面无法应用字体，请检查权限或刷新网页。');
       }
     } else if (cleanup) {
       // A previously injected listener may still be reachable after host access is lost.
@@ -427,28 +430,28 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const policy = network?.webRTCIPHandlingPolicy;
     const peer = network?.peerConnectionEnabled;
     if (!policy) {
-      if (mode) throw new Error('请先授权扩展管理隐私设置。');
+      if (mode) throw new Error(tr('请先授权扩展管理隐私设置。'));
       return {mode: 'native', controlled: false, policy: '', level: 'permission_required',
         external: false, interrupted: Boolean(rtcIntent && rtcIntent !== 'native'), peerEnabled: null,
         canDisable: typeof api.runtime.getBrowserInfo === 'function'};
     }
     watchRTC();
     if (mode) {
-      if (!['native', 'off', 'limit'].includes(mode)) throw new Error('未知的 WebRTC 模式。');
+      if (!['native', 'off', 'limit'].includes(mode)) throw new Error(tr('未知的 WebRTC 模式。'));
       if (mode !== 'native') {
         const target = mode === 'off' ? peer : policy;
-        if (!target) throw new Error('此浏览器不支持关闭对等连接。');
+        if (!target) throw new Error(tr('此浏览器不支持关闭对等连接。'));
         const setting = await target.get({});
         if (!ours(setting) && setting.levelOfControl !== 'controllable_by_this_extension') {
-          throw new Error('此设置由其他扩展或浏览器策略控制。');
+          throw new Error(tr('此设置由其他扩展或浏览器策略控制。'));
         }
         if (mode === 'limit' && setting.value === 'proxy_only') {
-          throw new Error('当前浏览器已限制为仅代理，保留更严格的设置。');
+          throw new Error(tr('当前浏览器已限制为仅代理，保留更严格的设置。'));
         }
         const value = mode === 'off' ? false : limit;
         await target.set({value});
         const applied = await target.get({});
-        if (!ours(applied) || applied.value !== value) throw new Error('浏览器未接受 WebRTC 设置。');
+        if (!ours(applied) || applied.value !== value) throw new Error(tr('浏览器未接受 WebRTC 设置。'));
       }
       // clear removes this extension's preference, including a hidden lower-priority value.
       if (mode !== 'limit') await policy.clear({});
@@ -458,7 +461,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const off = ours(c) && c.value === false;
     const effective = off ? 'off' : ours(p) && p.value === limit ? 'limit' : 'native';
     if (mode && (effective !== mode || (ours(p) && ours(c)))) {
-      throw new Error('设置未完全生效，请检查浏览器权限后重试。');
+      throw new Error(tr('设置未完全生效，请检查浏览器权限后重试。'));
     }
     if (mode || (!rtcIntent && effective !== 'native')) {
       await api.storage.local.set({rtcIntent: effective});
@@ -487,10 +490,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     state.protection = protection;
     state.recovered = Boolean(context?.recovered);
     const [text, color, title] = {
-      idle: ['', '#666666', '未启用保护规则'],
-      normal: ['OK', '#167455', '已配置的保护规则已就绪'],
-      partial: ['!', '#9b5700', '部分保护需检查'],
-      failed: ['×', '#b62236', '站点保护加载失败'],
+      idle: ['', '#666666', tr('未启用保护规则')],
+      normal: ['OK', '#167455', tr('已配置的保护规则已就绪')],
+      partial: ['!', '#9b5700', tr('部分保护需检查')],
+      failed: ['×', '#b62236', tr('站点保护加载失败')],
     }[protection];
     if (!api.action || lastBadge === protection) return;
     const results = await Promise.allSettled([
@@ -512,12 +515,12 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       }
       state.error ||= context?.error;
     } catch {
-      state.error = '无法同步当前页面，请刷新后重试。';
+      state.error = tr('无法同步当前页面，请刷新后重试。');
     }
     try {
       state.rtc = await rtc(message.type === 'setRTC' ? message.mode : undefined);
     } catch (e) {
-      state.error = 'WebRTC 设置失败。' + e.message;
+      state.error = tr('WebRTC 设置失败。') + e.message;
       state.rtc = await rtc().catch(() => ({
         mode: 'native', controlled: false, canDisable: false, level: 'unavailable', policy: '',
       }));
@@ -561,7 +564,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   watchRTC();
   if (api.alarms) MoeExitZone.start(api, () => enqueue(async () => {
     await respond({type: 'refresh'});
-    if (context?.error) throw Error('时区应用失败');
+    if (context?.error) throw Error(tr('时区应用失败'));
   }));
   api.runtime.onInstalled.addListener(refresh);
   api.runtime.onStartup.addListener(refresh);
@@ -569,6 +572,13 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
+    if (changes.uiLanguage && globalThis.MoeI18n) {
+      lastBadge = null;
+      enqueue(async () => {
+        await MoeI18n.load(changes.uiLanguage.newValue);
+        await respond({type:'status'});
+      });
+    }
     if (changes.config || changes.domainLists || changes.navigation || changes.fallback || changes.fallbackRotation) refresh();
     else if (changes.tracking) enqueue(() => respond({type: 'status', trackingChanged: true}));
   });

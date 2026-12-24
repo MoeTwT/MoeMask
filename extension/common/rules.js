@@ -1,60 +1,61 @@
 'use strict';
 
 (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const fonts = Object.freeze({
-    '': '网页原有字体',
-    'system-ui': '系统界面字体',
-    'sans-serif': '无衬线字体',
-    serif: '衬线字体',
-    monospace: '等宽字体',
+    '': tr('网页原有字体'),
+    'system-ui': tr('系统界面字体'),
+    'sans-serif': tr('无衬线字体'),
+    serif: tr('衬线字体'),
+    monospace: tr('等宽字体'),
   });
   const languages = Object.freeze({
-    '': '浏览器原有语言',
-    'zh-CN': '简体中文（中国大陆）',
-    'zh-TW': '繁體中文（台灣）',
-    'zh-HK': '繁體中文（香港）',
-    'en-US': '英语（美国）',
-    'en-GB': '英语（英国）',
-    'ja-JP': '日语',
-    'ko-KR': '韩语',
-    'fr-FR': '法语',
-    'de-DE': '德语',
-    'es-ES': '西班牙语',
+    '': tr('浏览器原有语言'),
+    'zh-CN': tr('简体中文（中国大陆）'),
+    'zh-TW': tr('繁體中文（台灣）'),
+    'zh-HK': tr('繁體中文（香港）'),
+    'en-US': tr('英语（美国）'),
+    'en-GB': tr('英语（英国）'),
+    'ja-JP': tr('日语'),
+    'ko-KR': tr('韩语'),
+    'fr-FR': tr('法语'),
+    'de-DE': tr('德语'),
+    'es-ES': tr('西班牙语'),
   });
-  const fixed = {'': '保持原生', site: '按网站固定', group: '按分组固定'};
+  const fixed = {'': tr('保持原生'), site: tr('按网站固定'), group: tr('按分组固定')};
   const protections = Object.freeze({
-    hints: Object.freeze({'': '随指纹偏好联动', block: '限制设备提示'}),
-    workers: Object.freeze({'': '保持原生', block: '阻止新建'}),
-    frames: Object.freeze({'': '保护匹配的框架', top: '仅顶层页面', match: '保护匹配的框架',
-      same: '只允许同源', block: '阻止框架加载'}),
-    resources: Object.freeze({'': '遵循网站策略', same: '仅允许同源连接', static: '静态阅读'}),
-    canvas: Object.freeze({...fixed, block: '阻止读取与导出'}),
-    webgl: Object.freeze({...fixed, block: '禁用 WebGL'}),
-    audio: Object.freeze({...fixed, block: '禁用 Web Audio'}),
+    hints: Object.freeze({'': tr('随指纹偏好联动'), block: tr('限制设备提示')}),
+    workers: Object.freeze({'': tr('保持原生'), block: tr('阻止新建')}),
+    frames: Object.freeze({'': tr('保护匹配的框架'), top: tr('仅顶层页面'), match: tr('保护匹配的框架'),
+      same: tr('只允许同源'), block: tr('阻止框架加载')}),
+    resources: Object.freeze({'': tr('遵循网站策略'), same: tr('仅允许同源连接'), static: tr('静态阅读')}),
+    canvas: Object.freeze({...fixed, block: tr('阻止读取与导出')}),
+    webgl: Object.freeze({...fixed, block: tr('禁用 WebGL')}),
+    audio: Object.freeze({...fixed, block: tr('禁用 Web Audio')}),
   });
   const fingerprints = Object.freeze({
-    ua: Object.freeze({'': '浏览器原生', chrome: 'Chrome 158', firefox: 'Firefox 161'}),
-    os: Object.freeze({'': '系统原生', windows: 'Windows 10/11', macos: 'macOS', linux: 'Linux'}),
+    ua: Object.freeze({'': tr('浏览器原生'), chrome: 'Chrome 158', firefox: 'Firefox 161'}),
+    os: Object.freeze({'': tr('系统原生'), windows: 'Windows 10/11', macos: 'macOS', linux: 'Linux'}),
     screen: Object.freeze({
-      '': '原生屏幕尺寸', '1280x720': '1280 × 720', '1280x800': '1280 × 800',
+      '': tr('原生屏幕尺寸'), '1280x720': '1280 × 720', '1280x800': '1280 × 800',
       '1366x768': '1366 × 768', '1440x900': '1440 × 900', '1536x864': '1536 × 864',
       '1600x900': '1600 × 900', '1920x1080': '1920 × 1080', '1920x1200': '1920 × 1200',
       '2560x1440': '2560 × 1440', '3840x2160': '3840 × 2160',
     }),
     timezone: Object.freeze({
-      '': '系统时区', UTC: '协调世界时（UTC）', 'Asia/Shanghai': '上海', 'Asia/Taipei': '台北',
-      'Asia/Hong_Kong': '香港', 'Asia/Tokyo': '东京', 'Asia/Seoul': '首尔',
-      'Asia/Singapore': '新加坡', 'Asia/Kolkata': '加尔各答', 'Europe/London': '伦敦',
-      'Europe/Paris': '巴黎', 'Europe/Berlin': '柏林', 'America/New_York': '纽约',
-      'America/Chicago': '芝加哥', 'America/Los_Angeles': '洛杉矶', 'America/Toronto': '多伦多',
-      'Australia/Sydney': '悉尼',
+      '': tr('系统时区'), UTC: tr('协调世界时（UTC）'), 'Asia/Shanghai': tr('上海'), 'Asia/Taipei': tr('台北'),
+      'Asia/Hong_Kong': tr('香港'), 'Asia/Tokyo': tr('东京'), 'Asia/Seoul': tr('首尔'),
+      'Asia/Singapore': tr('新加坡'), 'Asia/Kolkata': tr('加尔各答'), 'Europe/London': tr('伦敦'),
+      'Europe/Paris': tr('巴黎'), 'Europe/Berlin': tr('柏林'), 'America/New_York': tr('纽约'),
+      'America/Chicago': tr('芝加哥'), 'America/Los_Angeles': tr('洛杉矶'), 'America/Toronto': tr('多伦多'),
+      'Australia/Sydney': tr('悉尼'),
     }),
     cpu: Object.freeze({
-      '': '原生逻辑处理器数', 2: '2 线程', 4: '4 线程', 6: '6 线程', 8: '8 线程',
-      12: '12 线程', 16: '16 线程', 32: '32 线程',
+      '': tr('原生逻辑处理器数'), 2: tr('2 线程'), 4: tr('4 线程'), 6: tr('6 线程'), 8: tr('8 线程'),
+      12: tr('12 线程'), 16: tr('16 线程'), 32: tr('32 线程'),
     }),
-    memory: Object.freeze({'': '原生内存', 1: '1 GB', 2: '2 GB', 4: '4 GB', 8: '8 GB'}),
-    touch: Object.freeze({'': '原生触控点数', 0: '无触控', 5: '5 点触控', 10: '10 点触控'}),
+    memory: Object.freeze({'': tr('原生内存'), 1: '1 GB', 2: '2 GB', 4: '4 GB', 8: '8 GB'}),
+    touch: Object.freeze({'': tr('原生触控点数'), 0: tr('无触控'), 5: tr('5 点触控'), 10: tr('10 点触控')}),
     ...protections,
   });
   const choices = {font: fonts, language: languages, ...fingerprints};
@@ -98,8 +99,8 @@
     return {
       version: 1,
       groups: {
-        personal: {name: '日常', font: 'system-ui', language: ''},
-        reading: {name: '阅读', font: 'serif', language: ''},
+        personal: {name: tr('日常'), font: 'system-ui', language: ''},
+        reading: {name: tr('阅读'), font: 'serif', language: ''},
       },
       rules: [],
     };
@@ -109,21 +110,21 @@
   function normalizeHost(input) {
     const raw = typeof input === 'string' ? input.trim() : '';
     if (!raw || /[\s\u0000-\u001f\u007f/:@%?#*\\]/u.test(raw)) {
-      throw new Error('请仅输入主机名，不含网址前缀、端口、通配符或路径。');
+      throw new Error(tr('请仅输入主机名，不含网址前缀、端口、通配符或路径。'));
     }
     let host;
     try {
       host = new URL('https://' + raw).hostname.replace(/\.$/, '');
     } catch {
-      throw new Error('主机名无效。');
+      throw new Error(tr('主机名无效。'));
     }
     // Reject ambiguous IPv4 shorthand, octal and hexadecimal spellings.
     if (ipv4.test(host) && raw.replace(/\.$/, '') !== host) {
-      throw new Error('请使用标准点分十进制 IPv4 地址。');
+      throw new Error(tr('请使用标准点分十进制 IPv4 地址。'));
     }
     if (host.length > 253 || host.split('.').some(label =>
       !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
-      throw new Error('主机名过长或包含无效的域名标签。');
+      throw new Error(tr('主机名过长或包含无效的域名标签。'));
     }
     return host;
   }
@@ -132,17 +133,17 @@
     const host = normalizeHost(rule.host);
     const match = rule.match;
     if (match === 'subdomains' || match === 'domain') {
-      if (ipv4.test(host)) throw new Error('IP 地址只能精确匹配。');
+      if (ipv4.test(host)) throw new Error(tr('IP 地址只能精确匹配。'));
       const list = globalThis.MoePublicSuffixes;
-      if (!list) throw new Error('公共后缀列表未加载，无法添加子域规则。');
+      if (!list) throw new Error(tr('公共后缀列表未加载，无法添加子域规则。'));
       const parent = host.slice(host.indexOf('.') + 1);
       // Also protect the root of a wildcard namespace such as kawasaki.jp.
       if (!host.includes('.') || list.has(host) || list.has('*.' + host)
         || (list.has('*.' + parent) && !list.has('!' + host))) {
-        throw new Error('不能为公共后缀或托管平台根域添加子域规则。');
+        throw new Error(tr('不能为公共后缀或托管平台根域添加子域规则。'));
       }
     } else if (match !== 'exact') {
-      throw new Error('未知的主机匹配方式。');
+      throw new Error(tr('未知的主机匹配方式。'));
     }
     return {host, match};
   }
@@ -150,7 +151,7 @@
   function fields(value, allowed) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
       || Object.keys(value).some(key => !allowed.includes(key))) {
-      throw new Error('配置格式错误或包含未知字段。');
+      throw new Error(tr('配置格式错误或包含未知字段。'));
     }
   }
 
@@ -159,7 +160,7 @@
     for (const key of preferenceKeys) {
       if ((isRule || Object.hasOwn(fingerprints, key)) && !Object.hasOwn(value, key)) continue;
       if (typeof value[key] !== 'string' || !Object.hasOwn(choices[key], value[key])) {
-        throw new Error('请选择支持的偏好预设。');
+        throw new Error(tr('请选择支持的偏好预设。'));
       }
       result[key] = value[key];
     }
@@ -175,20 +176,20 @@
 
   function groupUsage(id, {config, domainLists = [], fallback, exitZone}) {
     const used = [];
-    if (config.rules.some(rule => rule.group === id)) used.push('站点规则');
-    if (domainLists.some(list => list.group === id)) used.push('域名规则集');
-    if (fallback === id) used.push('默认保护');
-    if (exitZone?.group === id) used.push('出口时区');
+    if (config.rules.some(rule => rule.group === id)) used.push(tr('站点规则'));
+    if (domainLists.some(list => list.group === id)) used.push(tr('域名规则集'));
+    if (fallback === id) used.push(tr('默认保护'));
+    if (exitZone?.group === id) used.push(tr('出口时区'));
     return used;
   }
 
   function validate(config) {
     fields(config, ['version', 'groups', 'rules']);
-    if (config.version !== 1) throw new Error('不支持此配置版本。');
+    if (config.version !== 1) throw new Error(tr('不支持此配置版本。'));
     const groups = {};
     const keys = Object.keys(config.groups ?? {});
-    if (keys.length > maxGroups) throw Error('最多保存 ' + maxGroups + ' 个分组。');
-    if (keys.some(id => !isGroup(id))) throw Error('分组标识无效。');
+    if (keys.length > maxGroups) throw Error(tr('最多保存 ') + maxGroups + tr(' 个分组。'));
+    if (keys.some(id => !isGroup(id))) throw Error(tr('分组标识无效。'));
     // Keep built-ins first even when the storage backend reorders keys.
     const ids = [...builtins, ...keys.filter(id => !builtins.includes(id)).sort()];
     fields(config.groups, ids);
@@ -197,22 +198,22 @@
       fields(group, ['name', ...preferenceKeys]);
       const name = typeof group.name === 'string' ? group.name.trim() : '';
       if (!name || name.length > 32 || /[\u0000-\u001f\u007f]/.test(name)) {
-        throw new Error('分组名需为 1 到 32 个字符且不能包含控制字符。');
+        throw new Error(tr('分组名需为 1 到 32 个字符且不能包含控制字符。'));
       }
       groups[id] = {name, ...preferences(group)};
     }
     if (!Array.isArray(config.rules) || config.rules.length > 1000) {
-      throw new Error('规则列表应为数组，最多 1000 条。');
+      throw new Error(tr('规则列表应为数组，最多 1000 条。'));
     }
     const seen = new Set();
     const rules = Array.from(config.rules, rule => {
       fields(rule, ['host', 'match', 'group', ...preferenceKeys]);
       const {host, match} = scope(rule);
       const key = (match === 'exact' ? 'exact' : 'tree') + ':' + host;
-      if (seen.has(key)) throw new Error('此主机已有相同或重叠的范围，请编辑已有规则。');
+      if (seen.has(key)) throw new Error(tr('此主机已有相同或重叠的范围，请编辑已有规则。'));
       seen.add(key);
       const {group} = rule;
-      if (group !== 'native' && !ids.includes(group)) throw new Error('未知的站点分组。');
+      if (group !== 'native' && !ids.includes(group)) throw new Error(tr('未知的站点分组。'));
       const overrides = preferences(rule, true);
       return group === 'native' ? {host, match, group} : {host, match, group, ...overrides};
     });
@@ -244,17 +245,17 @@
       ['site', 'group'].includes(rule[field] ?? groups[rule.group][field])));
   }
 
-  const rotationLabel = days => days === 1 ? '每 24 小时' : '每 ' + days + ' 天';
+  const rotationLabel = days => days === 1 ? tr('每 24 小时') : tr('每 ') + days + tr(' 天');
   function nextRotation({days, start}, now = Date.now()) {
     const period = days * 86400000;
     return start + (Math.floor((now - start) / period) + 1) * period;
   }
 
   function fallbackLabel(mode, groups) {
-    if (mode === 'site') return '按网站固定媒体指纹';
-    if (mode === 'strict') return '严格保护';
-    if (isGroup(mode, groups)) return '跟随分组 · ' + groups[mode].name;
-    return '保持原生';
+    if (mode === 'site') return tr('按网站固定媒体指纹');
+    if (mode === 'strict') return tr('严格保护');
+    if (isGroup(mode, groups)) return tr('跟随分组 · ') + groups[mode].name;
+    return tr('保持原生');
   }
 
   function selection(config, rule) {

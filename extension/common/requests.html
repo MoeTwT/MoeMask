@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" class="localizing">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
   <title>本地请求分析 · MoeMask</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="requests.css">
-  <script defer src="requests.js"></script>
+  <link rel="stylesheet" href="locale.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="page.js" data-modules="requests.js"></script>
 </head>
 <body>
   <header class="top">

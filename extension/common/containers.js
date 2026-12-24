@@ -4,6 +4,7 @@
 // changes browser preferences. Use the optional cookies permission to identify
 // existing container tabs instead. No cookie values or tab titles are needed.
 globalThis.MoeContainers = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const access = {permissions: ['cookies']};
 
   function site(tab) {
@@ -53,22 +54,22 @@ globalThis.MoeContainers = (() => {
     if (!source) return;
 
     const details = node('details', '', 'fingerprint');
-    const grant = node('button', '启用容器选择', 'link');
-    const revoke = node('button', '撤回 Cookie 权限', 'link');
+    const grant = node('button', tr('启用容器选择'), 'link');
+    const revoke = node('button', tr('撤回 Cookie 权限'), 'link');
     const controls = node('div', '', 'row');
     const select = node('select');
-    select.setAttribute('aria-label', '目标容器');
-    const launch = node('button', '打开首页', 'link');
+    select.setAttribute('aria-label', tr('目标容器'));
+    const launch = node('button', tr('打开首页'), 'link');
     grant.hidden = revoke.hidden = controls.hidden = true;
     const status = node('p');
     status.setAttribute('role', 'status');
-    const preview = node('p', '仅在新标签页打开 ' + source.origin + '/');
+    const preview = node('p', tr('仅在新标签页打开 ') + source.origin + '/');
     preview.dir = 'ltr';
-    details.append(node('summary', '在 Firefox 容器中打开'),
-      node('p', '在 Firefox 设置中启用容器标签页，长按「+」打开目标容器，再回到本站选择。新标签页会沿用该容器的登录状态。容器不隔离网络出口或扩展规则。'),
-      node('p', '仅列出本窗口中已打开的其他容器。需申请 Cookie 权限以识别容器编号，MoeMask 不读取或修改 Cookie 内容。'),
+    details.append(node('summary', tr('在 Firefox 容器中打开')),
+      node('p', tr('在 Firefox 设置中启用容器标签页，长按「+」打开目标容器，再回到本站选择。新标签页会沿用该容器的登录状态。容器不隔离网络出口或扩展规则。')),
+      node('p', tr('仅列出本窗口中已打开的其他容器。需申请 Cookie 权限以识别容器编号，MoeMask 不读取或修改 Cookie 内容。')),
       preview, grant, controls, status);
-    const field = node('label', '目标容器');
+    const field = node('label', tr('目标容器'));
     field.append(select);
     controls.append(field, launch);
     details.append(revoke);
@@ -85,7 +86,7 @@ globalThis.MoeContainers = (() => {
         status.textContent = '';
         await work();
       } catch {
-        status.textContent = '容器或权限不可用。请检查 Firefox 设置后重新打开扩展。';
+        status.textContent = tr('容器或权限不可用。请检查 Firefox 设置后重新打开扩展。');
       } finally {
         busy = false;
         for (const el of [grant, revoke, select]) el.disabled = false;
@@ -95,7 +96,7 @@ globalThis.MoeContainers = (() => {
 
     async function render() {
       stores = [];
-      const placeholder = node('option', '请选择容器');
+      const placeholder = node('option', tr('请选择容器'));
       placeholder.value = '';
       select.replaceChildren(placeholder);
       const allowed = await api.permissions.contains(access);
@@ -105,11 +106,11 @@ globalThis.MoeContainers = (() => {
       if (!allowed) return;
       stores = await choices(api, source);
       if (!stores.length) {
-        status.textContent = '未找到其他容器。请在本窗口打开另一个容器的标签页后重试。';
+        status.textContent = tr('未找到其他容器。请在本窗口打开另一个容器的标签页后重试。');
         return;
       }
       for (const {cookieStoreId, position} of stores) {
-        const option = node('option', '第 ' + position + ' 个可见标签页 · 容器 ' + cookieStoreId.split('-').pop());
+        const option = node('option', tr('第 ') + position + tr(' 个可见标签页 · 容器 ') + cookieStoreId.split('-').pop());
         option.value = cookieStoreId;
         select.append(option);
       }
@@ -119,7 +120,7 @@ globalThis.MoeContainers = (() => {
     details.ontoggle = () => { if (details.open) run(render); };
     grant.onclick = () => run(async () => {
       if (!await api.permissions.request(access)) {
-        status.textContent = '未获得 Cookie 权限。';
+        status.textContent = tr('未获得 Cookie 权限。');
         return;
       }
       await render();
@@ -127,14 +128,14 @@ globalThis.MoeContainers = (() => {
     revoke.onclick = () => run(async () => {
       await api.permissions.remove(access);
       await render();
-      if (!revoke.hidden) status.textContent = '未能撤回权限，请在 Firefox 扩展管理中检查。';
+      if (!revoke.hidden) status.textContent = tr('未能撤回权限，请在 Firefox 扩展管理中检查。');
     });
     select.onchange = () => { launch.disabled = !select.value; };
     launch.onclick = () => run(async () => {
       const selected = stores.find(item => item.cookieStoreId === select.value);
       if (selected && await open(api, source, selected)) return;
       await render();
-      status.textContent = '页面、容器或权限已变化。请重新打开扩展并确认。';
+      status.textContent = tr('页面、容器或权限已变化。请重新打开扩展并确认。');
     });
   }
 

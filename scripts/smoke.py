@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -78,6 +79,13 @@ class Probe(BaseHTTPRequestHandler):
         pass
 
 
+def open_page(driver, address):
+    driver.get(address)
+    WebDriverWait(driver, 15).until(lambda d: d.execute_script(
+        "return !!globalThis.MoeI18n && !document.documentElement.classList.contains('localizing')"))
+    assert not driver.find_elements('css selector', 'body > [role=alert]'), address
+
+
 @contextmanager
 def install(browser, package, folder, *, grant_test_site=False, grant_tracking=False):
     with ZipFile(package) as zip_file:
@@ -134,10 +142,42 @@ def install(browser, package, folder, *, grant_test_site=False, grant_tracking=F
             assert addon.id == gecko_id
             url = 'moz-extension://' + uuid
         driver.set_script_timeout(10)
-        driver.get(url + '/options.html')
+        open_page(driver, url + '/options.html')
         yield driver, url
     finally:
         driver.quit()
+
+
+def language(driver, code):
+    driver.execute_script("""
+      const select = document.getElementById('uiLanguage');
+      window.confirm = () => true;
+      select.value = arguments[0];
+      select.dispatchEvent(new Event('change'));
+    """, code)
+    WebDriverWait(driver, 15).until(lambda d: d.execute_script("""
+      return document.documentElement.lang === arguments[0] &&
+        !document.documentElement.classList.contains('localizing') &&
+        document.getElementById('uiLanguage')?.value === arguments[0] &&
+        document.getElementById('personalName')?.value;
+    """, code))
+
+
+def check_languages(driver):
+    assert driver.find_element('tag name', 'h1').text == 'Privacy settings'
+    for code in ['ru', 'fa', 'zh-CN']:
+        language(driver, code)
+        if code != 'zh-CN':
+            assert not re.search('[一-龥]', driver.find_element('tag name', 'h1').text)
+        assert driver.execute_script("return document.documentElement.dir") == ('rtl' if code == 'fa' else 'ltr')
+        assert driver.find_element('id', 'uiLanguageLabel').text == {
+            'ru': 'Язык интерфейса', 'fa': 'زبان رابط کاربری', 'zh-CN': '界面语言'}[code]
+        assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
+        assert driver.execute_async_script("""
+          MoeUI.api.storage.local.get(['uiLanguage','config']).then(
+            data => arguments[0](data.uiLanguage === document.documentElement.lang && !data.config));
+        """)
+    print('Default English, Russian, Persian RTL and Chinese switch without site settings changes')
 
 
 def check(driver, url):
@@ -166,7 +206,7 @@ def check(driver, url):
     version = 'v' + driver.execute_script('return MoeUI.api.runtime.getManifest().version')
     assert driver.find_element('id', 'buildVersion').text == version
     assert driver.find_element('css selector', '.aboutLink').get_attribute('href') == url + '/about.html'
-    driver.get(url + '/popup.html')
+    open_page(driver, url + '/popup.html')
     wait.until(lambda d: d.find_element('css selector', '[data-rtc="limit"]').is_enabled())
     assert driver.find_element('id', 'host').text == '此页面不可用'
     assert driver.find_element('id', 'buildVersion').text == version
@@ -178,7 +218,7 @@ def check(driver, url):
       api.tabs.query({}).then(tabs => done(tabs.find(t => t.url === api.runtime.getURL('about.html'))?.id));
     """))
     driver.execute_async_script("MoeUI.api.tabs.remove(arguments[0]).then(() => arguments[1](true))", tab)
-    driver.get(url + '/about.html')
+    open_page(driver, url + '/about.html')
     wait.until(lambda d: d.find_element('id', 'version').text == version)
     assert driver.find_element('id', 'edition').text == driver.name.capitalize() + ' 版'
     assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
@@ -221,21 +261,21 @@ def check(driver, url):
     """)
     alerts.click()
     wait.until(lambda d: alerts.is_enabled() and alerts.is_selected())
-    driver.get(url + '/popup.html')
+    open_page(driver, url + '/popup.html')
     notice = wait.until(lambda d: d.find_element('id', 'newVersion') if
                         d.find_element('id', 'newVersion').is_displayed() else None)
     expected = 'firefox-65535.0.0.xpi' if driver.name == 'firefox' else 'chrome-65535.0.0.zip'
     assert notice.get_attribute('href') == (
         'https://github.com/MoeTwT/MoeMask/releases/download/v65535.0.0/MoeMask-' + expected)
     assert not driver.execute_script("return performance.getEntriesByType('resource').some(r => /^https?:/.test(r.name))")
-    driver.get(url + '/about.html')
+    open_page(driver, url + '/about.html')
     wait.until(lambda d: d.find_element('id', 'updateAlerts').is_selected())
     driver.find_element('id', 'updateAlerts').click()
     wait.until(lambda d: d.find_element('id', 'updateAlerts').is_enabled())
-    driver.get(url + '/popup.html')
+    open_page(driver, url + '/popup.html')
     wait.until(lambda d: d.find_element('css selector', '[data-rtc="limit"]').is_enabled())
     assert not driver.find_element('id', 'newVersion').is_displayed()
-    driver.get(url + '/about.html')
+    open_page(driver, url + '/about.html')
     print('About page, update alerts and installed version verified', version, flush=True)
 
 
@@ -296,7 +336,7 @@ def check_fixed(driver, url, origin, settings, site):
     other = origin.replace('127.0.0.1', 'localhost')
     native = media_sample(driver)
     driver.switch_to.window(settings)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
     for host in ('127.0.0.1', 'localhost'):
         driver.find_element('id', 'addRule').click()
@@ -340,7 +380,7 @@ def check_fixed(driver, url, origin, settings, site):
       MoeUI.api.tabs.query({currentWindow:true}).then(tabs => done(tabs.find(t => t.url === origin)?.id));
     """, other)
     assert isinstance(tab_id, int)
-    driver.get(url + '/check.html?tab=' + str(tab_id))
+    open_page(driver, url + '/check.html?tab=' + str(tab_id))
     wait.until(lambda d: d.find_element('id', 'runCheck').is_enabled())
     assert driver.find_element('id', 'target').get_attribute('value') == str(tab_id)
     for target in (other.rstrip('/'), '扩展本地环境'):
@@ -364,7 +404,7 @@ def check_fixed(driver, url, origin, settings, site):
 
 def domain_lists(driver, url, server):
     wait = WebDriverWait(driver, 15)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
     state = driver.execute_async_script("""
       const done = arguments[0], config = MoeRules.defaults();
@@ -449,7 +489,7 @@ def domain_lists(driver, url, server):
 
 def check_tracking(driver, url, server):
     wait = WebDriverWait(driver, 10)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     element = lambda key: driver.find_element('id', key)
     wait.until(lambda d: element('toggleTracking').is_enabled())
     assert element('trackingState').text == '已关闭'
@@ -477,13 +517,13 @@ def check_tracking(driver, url, server):
     change('toggleTracking', '已开启')
     request('a.b.portal.test', False)
     request('s1.assets.test', True)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: element('toggleTracking').is_enabled())
     driver.find_element('css selector', '#trackingEdit summary').click()
     element('trackingExceptions').send_keys('portal.test')
     change('saveTracking', '已开启')
     request('a.b.portal.test', True)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: element('toggleTracking').is_enabled())
     driver.find_element('css selector', '#trackingEdit summary').click()
     element('trackingExceptions').clear()
@@ -492,7 +532,7 @@ def check_tracking(driver, url, server):
     request('a.b.portal.test', True)
     print('Third-party blocking, direct access, first-party fetch, exception and disable passed', flush=True)
 
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: element('toggleTracking').is_enabled())
     change('toggleTracking', '已开启')
 
@@ -513,7 +553,7 @@ def check_tracking(driver, url, server):
         assert server.observed == expected, (allowed, server.observed)
 
     def edit():
-        driver.get(url + '/options.html')
+        open_page(driver, url + '/options.html')
         wait.until(lambda d: element('toggleTracking').is_enabled())
         driver.find_element('css selector', '#trackingEdit summary').click()
 
@@ -543,7 +583,7 @@ def check_tracking(driver, url, server):
         arguments[0](tabs.find(t => t.url?.startsWith('http://portal.test:'))?.id));
     """)
     assert isinstance(tab_id, int)
-    driver.get(url + '/requests.html?tab=' + str(tab_id))
+    open_page(driver, url + '/requests.html?tab=' + str(tab_id))
     wait.until(lambda d: element('start').is_enabled())
     element('start').click()
     wait.until(lambda d: element('stop').is_displayed())
@@ -567,7 +607,7 @@ def check_tracking(driver, url, server):
 def check_fallback(driver, url, server):
     # Reuse the all-sites permission granted during the tracking test. The
     # first visit to fresh.test must already have both halves of its profile.
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     state = driver.execute_async_script("""
       const done = arguments[0], config = MoeRules.defaults();
       Object.assign(config.groups.personal, {language:'ja-JP', cpu:'4', ua:'firefox', os:'windows'});
@@ -702,7 +742,7 @@ def check_navigation(driver, url, server):
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.support import expected_conditions as EC
     wait = WebDriverWait(driver, 10)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'personalName').get_attribute('value'))
     driver.find_element('css selector', '#personalTemplates summary').click()
     driver.find_element('css selector', '#personalTemplates [data-template=strict]').click()
@@ -827,7 +867,7 @@ def check_resource_policy(driver, server, settings, site):
 
 def functional(driver, url, server):
     wait = WebDriverWait(driver, 10)
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     for mode in ['limit', 'off', 'native']:
         selector = f'[data-rtc="{mode}"]'
         button = wait.until(lambda d: d.find_element('css selector', selector))
@@ -847,7 +887,7 @@ def functional(driver, url, server):
     if driver.name == 'chrome':
         assert original_platform and 'sec-ch-ua' in server.hints['/'], server.hints
         assert original_guards['uaData'] == 'object', original_guards
-    driver.get(url + '/options.html')
+    open_page(driver, url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'readingName').get_attribute('value'))
     driver.find_element('css selector', '#readingFingerprint summary').click()
     for field, value in [('Ua', 'firefox'), ('Os', 'windows'), ('Screen', '1920x1080'),
@@ -951,15 +991,18 @@ if __name__ == '__main__':
         for name in targets:
             package, = Path('dist').glob(f'MoeMask-{name}-*.zip')
             with TemporaryDirectory() as tmp, install(name, package, Path(tmp)) as (driver, url):
+                check_languages(driver)
                 check(driver, url)
                 if name == 'firefox':
                     functional(driver, url, probe)
             if name == 'chrome':
                 with TemporaryDirectory() as tmp:
                     with install(name, package, Path(tmp), grant_test_site=True) as (driver, url):
+                        language(driver, 'zh-CN')
                         functional(driver, url, probe)
             with TemporaryDirectory() as tmp:
                 with install(name, package, Path(tmp), grant_tracking=True) as (driver, url):
+                    language(driver, 'zh-CN')
                     check_tracking(driver, url, probe)
                     check_navigation(driver, url, probe)
                     check_fallback(driver, url, probe)

@@ -1,6 +1,7 @@
 'use strict';
 
 (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {api, $, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
   const {node, fingerprintLabels, hasOverrides, describe} = MoeUI;
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
@@ -12,8 +13,8 @@
     if (!latest) return;
     const unpacked = !firefox && api.runtime.id !== MoeUpdates.chromeID;
     const link = $('newVersion');
-    link.textContent = '新版 v' + latest.version + ' · 下载' +
-      (unpacked ? '解压版 ZIP' : firefox ? '签名 XPI' : '签名 CRX') + ' ↗';
+    link.textContent = tr('新版 v') + latest.version + tr(' · 下载') +
+      (unpacked ? tr('解压版 ZIP') : firefox ? tr('签名 XPI') : tr('签名 CRX')) + ' ↗';
     link.href = unpacked ? latest.zip : latest.link;
     link.hidden = false;
   }).catch(() => { /* Update availability must not block privacy controls. */ });
@@ -31,25 +32,25 @@
 
   function showFingerprint(ready) {
     const {count, values, identity} = describe(choice);
-    $('fingerprintState').textContent = !count ? '原生' :
-      count + ' 项 · ' + (ready ? '已注册，刷新后验证' : '未就绪');
+    $('fingerprintState').textContent = !count ? tr('原生') :
+      count + tr(' 项 · ') + (ready ? tr('已注册，刷新后验证') : tr('未就绪'));
     const rows = Object.entries(fingerprintLabels).map(([key, name]) => {
       const row = node('div');
       const overridden = choice.rule && choice.rule.match !== 'default' && Object.hasOwn(choice.rule, key);
-      if (key === 'timezone' && !$('checkExitZone').hidden) values[key] = choice.timezone + ' · 跟随出口';
-      const text = node('dd', (overridden ? '单站 · ' : '') + values[key]);
+      if (key === 'timezone' && !$('checkExitZone').hidden) values[key] = choice.timezone + tr(' · 跟随出口');
+      const text = node('dd', (overridden ? tr('单站 · ') : '') + values[key]);
       if (key === 'memory' && choice.memory && !('deviceMemory' in navigator)) {
-        text.append('（接口不可用）');
+        text.append(tr('（接口不可用）'));
       }
       if ((key === 'ua' || key === 'os') && choice[key] && !identity) {
-        text.append('（无法联动）');
+        text.append(tr('（无法联动）'));
       }
       row.append(node('dt', name), text);
       return row;
     });
     if (MoeRules.linkedHints(choice, identity)) {
       const row = node('div');
-      row.append(node('dt', 'Client Hints'), node('dd', '限制设备提示（联动）'));
+      row.append(node('dt', 'Client Hints'), node('dd', tr('限制设备提示（联动）')));
       rows.push(row);
     }
     $('fingerprintList').replaceChildren(...rows);
@@ -58,17 +59,17 @@
   function showGuard(ready, permitted) {
     const noFramePrefs = ['match', 'top'].includes(choice.frames) && !choice.language && !describe(choice).count
       && !guardKeys.some(key => key !== 'frames' && choice[key]);
-    const status = !permitted ? '待授权' : noFramePrefs ? '未选择可应用的偏好' :
-      ready ? '刷新后验证' : '未就绪';
+    const status = !permitted ? tr('待授权') : noFramePrefs ? tr('未选择可应用的偏好') :
+      ready ? tr('刷新后验证') : tr('未就绪');
     const summary = guardSummary(choice);
-    $('guardState').textContent = summary === '原生' ? summary : summary + ' · ' + status;
+    $('guardState').textContent = summary === tr('原生') ? summary : summary + ' · ' + status;
     const rows = guardKeys.map(key => {
       const row = node('div');
       const overridden = choice.rule && choice.rule.match !== 'default' && Object.hasOwn(choice.rule, key);
       const value = key === 'hints' && !choice.hints ?
-        (MoeRules.linkedHints(choice, describe(choice).identity) ? '限制设备提示（联动）' : '原生') :
+        (MoeRules.linkedHints(choice, describe(choice).identity) ? tr('限制设备提示（联动）') : tr('原生')) :
         MoeRules.protections[key][choice[key] ?? ''];
-      row.append(node('dt', guardLabels[key]), node('dd', (overridden ? '单站 · ' : '') + value));
+      row.append(node('dt', guardLabels[key]), node('dd', (overridden ? tr('单站 · ') : '') + value));
       return row;
     });
     $('guardList').replaceChildren(...rows);
@@ -79,8 +80,8 @@
     if (!host) return;
     if (state.host && state.host.replace(/\.$/, '') !== host) {
       $('sitePanel').hidden = true;
-      $('siteState').textContent = '页面已变更';
-      $('ruleHint').textContent = '请重新打开扩展，检查当前站点。';
+      $('siteState').textContent = tr('页面已变更');
+      $('ruleHint').textContent = tr('请重新打开扩展，检查当前站点。');
       return;
     }
     config = await read();
@@ -97,18 +98,18 @@
     const permitted = !defaultPending && (isDefault || rule?.match === 'list' || await hasPermission(rule));
     const exact = rule?.match === 'exact';
     $('sitePanel').hidden = false;
-    $('siteState').textContent = !permitted ? '待授权' : choice.group === 'native' ?
-      '原生' : state.error ? '需检查' : '已授权';
-    $('ruleHint').textContent = defaultPending ? '默认保护已暂停，请在设置中重新授权。' :
-      isDefault ? '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) +
-          (state.rotationDays ? ' · 媒体指纹' + MoeRules.rotationLabel(state.rotationDays) + '轮换' : '') +
-        '。选择下方选项可为本站添加精确规则。' :
-      !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
-      rule.match === 'list' ? '规则集 · ' + source.name :
-      (exact ? '精确匹配' : '域名匹配') + ' · ' + ruleName(rule);
+    $('siteState').textContent = !permitted ? tr('待授权') : choice.group === 'native' ?
+      tr('原生') : state.error ? tr('需检查') : tr('已授权');
+    $('ruleHint').textContent = defaultPending ? tr('默认保护已暂停，请在设置中重新授权。') :
+      isDefault ? tr('默认保护 · ') + MoeRules.fallbackLabel(state.fallback, config.groups) +
+          (state.rotationDays ? tr(' · 媒体指纹') + MoeRules.rotationLabel(state.rotationDays) + tr('轮换') : '') +
+        tr('。选择下方选项可为本站添加精确规则。') :
+      !rule ? tr('未匹配规则。选择分组可为此主机添加规则。') :
+      rule.match === 'list' ? tr('规则集 · ') + source.name :
+      (exact ? tr('精确匹配') : tr('域名匹配')) + ' · ' + ruleName(rule);
     const options = $('siteGroups');
     options.replaceChildren();
-    for (const [id, group] of Object.entries({native: {name: '原生'}, ...config.groups})) {
+    for (const [id, group] of Object.entries({native: {name: tr('原生')}, ...config.groups})) {
       const button = node('button', group.name);
       button.dataset.group = id;
       button.title = group.name;
@@ -119,14 +120,14 @@
     const selected = options.querySelector('[aria-pressed="true"]');
     if (selected) options.scrollTop = selected.offsetTop - (options.clientHeight - selected.offsetHeight) / 2;
     $('fontState').textContent = font ? MoeRules.fonts[font] +
-      (state.fontApplied ? ' · 已应用' : ' · 未应用') : '原生';
+      (state.fontApplied ? tr(' · 已应用') : tr(' · 未应用')) : tr('原生');
     $('languageState').textContent = language ? language +
-      (state.languageReady ? ' · 已注册，刷新后验证' : ' · 未就绪') : '原生';
+      (state.languageReady ? tr(' · 已注册，刷新后验证') : tr(' · 未就绪')) : tr('原生');
     showFingerprint(state.fingerprintReady);
     showGuard(state.fingerprintReady && !state.error, permitted);
     $('resetSite').hidden = !exact;
     $('grantSite').hidden = permitted;
-    $('grantSite').textContent = defaultPending ? '前往默认保护设置' : '授权此规则';
+    $('grantSite').textContent = defaultPending ? tr('前往默认保护设置') : tr('授权此规则');
     $('reload').hidden = !state.languageReady && !state.fingerprintReady && type !== 'refresh';
   }
 
@@ -136,8 +137,8 @@
     try {
       const result = await api.runtime.sendMessage({type:'checkExitZone'});
       await render('status');
-      if (!result?.ok) throw Error('检测或应用失败，请到设置中检查出口时区。');
-      MoeUI.notice('时区已更新，请刷新网页。');
+      if (!result?.ok) throw Error(tr('检测或应用失败，请到设置中检查出口时区。'));
+      MoeUI.notice(tr('时区已更新，请刷新网页。'));
     } finally { button.disabled = false; }
   });
 
@@ -146,7 +147,7 @@
     if (group) {
       const rule = {host, match: 'exact', group};
       const next = MoeRules.validate({...config, rules: [...rules, rule]});
-      if (!await grant(rule)) throw new Error('未授权网站访问权限，规则保持原样。');
+      if (!await grant(rule)) throw new Error(tr('未授权网站访问权限，规则保持原样。'));
       await save(config, next);
     } else {
       await save(config, {...config, rules});
@@ -158,18 +159,18 @@
     if (!defaultPending && choice.rule?.match !== 'default' && choice.group === id) return;
     if (choice.rule?.match === 'exact' &&
         hasOverrides(choice.rule) &&
-        !confirm('切换分组会移除此主机的单独偏好。继续吗？')) return;
+        !confirm(tr('切换分组会移除此主机的单独偏好。继续吗？'))) return;
     return change(id);
   }
   $('resetSite').onclick = () => run(() => {
     if (hasOverrides(choice.rule) &&
-        !confirm('移除精确规则会同时删除此主机的单独偏好。继续吗？')) return;
+        !confirm(tr('移除精确规则会同时删除此主机的单独偏好。继续吗？'))) return;
     return change();
   });
   $('grantSite').onclick = () => run(async () => {
     if (defaultPending) return api.tabs.create({url: api.runtime.getURL('options.html#fallback')});
     if (!choice.rule || choice.rule.match === 'default') return;
-    if (!await grant(choice.rule)) throw new Error('未授权网站访问权限。');
+    if (!await grant(choice.rule)) throw new Error(tr('未授权网站访问权限。'));
     await render('refresh');
   });
 
@@ -181,10 +182,10 @@
         tabId = tab.id;
       } catch { /* Unsupported host. Keep the global controls available. */ }
     }
-    $('host').textContent = host || '此页面不可用';
+    $('host').textContent = host || tr('此页面不可用');
     if (!host) {
       $('siteState').hidden = true;
-      $('ruleHint').textContent = '仅常规 HTTP 和 HTTPS 网页可用。浏览器内部页面或受限页面不适用。';
+      $('ruleHint').textContent = tr('仅常规 HTTP 和 HTTPS 网页可用。浏览器内部页面或受限页面不适用。');
     }
     await render('status');
   });

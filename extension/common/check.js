@@ -1,25 +1,26 @@
 'use strict';
 
 globalThis.MoeCheck = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const fields = {
-    ua: '浏览器标识 UA', platform: '平台', oscpu: '系统标识', language: '语言',
-    frameCheck: '嵌入页面对照', locale: 'Intl 日期语言', cssScreen: 'CSS 与屏幕尺寸', cssDpr: 'CSS 与像素比',
-    screen: '屏幕尺寸', viewport: '页面可视区域', dpr: '设备像素比', timezone: '时区',
-    cpu: '逻辑处理器数', memory: '设备内存（GB）', touch: '最大触控点数',
+    ua: tr('浏览器标识 UA'), platform: tr('平台'), oscpu: tr('系统标识'), language: tr('语言'),
+    frameCheck: tr('嵌入页面对照'), locale: tr('Intl 日期语言'), cssScreen: tr('CSS 与屏幕尺寸'), cssDpr: tr('CSS 与像素比'),
+    screen: tr('屏幕尺寸'), viewport: tr('页面可视区域'), dpr: tr('设备像素比'), timezone: tr('时区'),
+    cpu: tr('逻辑处理器数'), memory: tr('设备内存（GB）'), touch: tr('最大触控点数'),
   };
   const workers = {
-    worker: 'Worker 构造器', sharedWorker: 'SharedWorker 构造器', controller: 'Service Worker',
+    worker: tr('Worker 构造器'), sharedWorker: tr('SharedWorker 构造器'), controller: 'Service Worker',
   };
   const hints = {
-    uaData: 'userAgentData', hints: '浏览器品牌', hintPlatform: '平台',
-    entropy: '高熵提示', arch: '架构', bits: '位数', platformVersion: '系统版本',
+    uaData: 'userAgentData', hints: tr('浏览器品牌'), hintPlatform: tr('平台'),
+    entropy: tr('高熵提示'), arch: tr('架构'), bits: tr('位数'), platformVersion: tr('系统版本'),
   };
   const samples = {
     canvas: ['Canvas', 'getImageData'],
     webgl: ['WebGL 2', 'readPixels'],
-    audio: ['离线音频', 'OfflineAudioContext'],
+    audio: [tr('离线音频'), 'OfflineAudioContext'],
   };
-  const messages = {unavailable: '不可用', denied: '访问被拒', error: '读取失败'};
+  const messages = {unavailable: tr('不可用'), denied: tr('访问被拒'), error: tr('读取失败')};
 
   // Treat MAIN results as arbitrary website input. Only retain bounded strings
   // under known keys. The page cannot supply status text, styles or markup.
@@ -42,7 +43,7 @@ globalThis.MoeCheck = (() => {
         }
       }
       const comparable = !messages[a] && !messages[b];
-      const state = comparable ? a === b ? '两次一致' : '两次不同' : a === b ? messages[a] : '无法比较';
+      const state = comparable ? a === b ? tr('两次一致') : tr('两次不同') : a === b ? messages[a] : tr('无法比较');
       const style = comparable ? a === b ? 'same' : 'different' : 'unknown';
       report[key] = {state, style, readings: [messages[a] ?? a, messages[b] ?? b]};
     }
@@ -97,30 +98,42 @@ globalThis.MoeCheck = (() => {
       memory: profile.memory, touch: profile.touch,
     };
     const headers = [];
-    if (identity) headers.push('替换 UA');
-    if (profile.language) headers.push('语言 ' + profile.language);
-    if (profile.hints || MoeRules.linkedHints(profile, identity)) headers.push('限制设备提示');
+    if (identity) headers.push(tr('替换 UA'));
+    if (profile.language) headers.push(tr('语言 ') + profile.language);
+    if (profile.hints || MoeRules.linkedHints(profile, identity)) headers.push(tr('限制设备提示'));
     const requested = headers.length || Object.values(expected).some(Boolean) ||
       profile.canvas || profile.webgl || profile.audio || profile.workers || profile.resources ||
       ['same', 'block'].includes(profile.frames);
     const pending = !profile.rule && state.fallbackPending;
-    const registration = state.error || (pending ? '默认保护缺少全站权限' : state.fingerprintReady ? '已注册，修改后需刷新网站' :
-      requested ? '未就绪' : '未启用指纹规则');
-    const group = profile.group === 'native' ? '原生' : config.groups[profile.group].name;
+    const registration = state.error || (pending ? tr('默认保护缺少全站权限') : state.fingerprintReady ? tr('已注册，修改后需刷新网站') :
+      requested ? tr('未就绪') : tr('未启用指纹规则'));
+    const group = profile.group === 'native' ? tr('原生') : config.groups[profile.group].name;
     return {profile, expected, summary: [
-      ['配置目标', profile.rule?.match === 'default' ?
-        '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) +
-          (state.rotationDays ? ' · 媒体指纹' + MoeRules.rotationLabel(state.rotationDays) + '轮换' : '') :
-        group + (profile.rule?.match === 'list' ? ' · 规则集' : '')],
-      ['规则状态', registration],
-      ['请求头预期', headers.join(' · ') || '保留原生值'],
+      [tr('配置目标'), profile.rule?.match === 'default' ?
+        tr('默认保护 · ') + MoeRules.fallbackLabel(state.fallback, config.groups) +
+          (state.rotationDays ? tr(' · 媒体指纹') + MoeRules.rotationLabel(state.rotationDays) + tr('轮换') : '') :
+        group + (profile.rule?.match === 'list' ? tr(' · 规则集') : '')],
+      [tr('规则状态'), registration],
+      [tr('请求头预期'), headers.join(' · ') || tr('保留原生值')],
     ]};
+  }
+
+  // Keep the probe language independent of the user's UI. Never pass a
+  // language preference or a dictionary into an inspected site's MAIN world.
+  function reading(key, value) {
+    if (!value) return value;
+    if (key === 'frameCheck') {
+      return value.replace(/ 个同源框架 · |差异项 |所测项目一致|平台|语言|屏幕|处理器|设备提示|未验证|、/g, tr);
+    }
+    if (['cssScreen', 'cssDpr', 'worker', 'sharedWorker', 'controller', 'uaData', 'entropy'].includes(key) ||
+        ['访问被拒', '读取失败', '接口不可用'].includes(value)) return tr(value);
+    return value;
   }
 
   function compare(actual, expected) {
     if (!expected) return '';
-    if (!actual || ['访问被拒', '读取失败', '接口不可用'].includes(actual)) return '未验证';
-    return actual === expected ? '读数相符' : '读数不符';
+    if (!actual || ['访问被拒', '读取失败', '接口不可用'].includes(actual)) return tr('未验证');
+    return actual === expected ? tr('读数相符') : tr('读数不符');
   }
 
   function browser(ua) {
@@ -141,36 +154,37 @@ globalThis.MoeCheck = (() => {
   function consistency(values, engine, nativeUA) {
     const checks = [];
     function add(label, matches, good, review) {
-      checks.push({label, message: matches == null ? '未验证' : matches ? good : review,
+      checks.push({label, message: matches == null ? tr('未验证') : matches ? good : review,
         review: matches === false});
     }
     const page = browser(values.ua);
     const native = browser(nativeUA);
-    add('UA 与浏览器内核', page && page.engine === engine, '与 ' + engine + ' 相符',
-      '当前为 ' + engine + '，页面 UA 指向另一内核。建议恢复浏览器原生标识。');
-    add('UA 主版本', page?.engine === engine && native?.engine === engine ?
-      page.major === native.major : null, '与扩展读数相符', '与扩展读到的浏览器主版本不同。');
+    add(tr('UA 与浏览器内核'), page && page.engine === engine, tr('与 ') + engine + tr(' 相符'),
+      tr('当前为 ') + engine + tr('，页面 UA 指向另一内核。建议恢复浏览器原生标识。'));
+    add(tr('UA 主版本'), page?.engine === engine && native?.engine === engine ?
+      page.major === native.major : null, tr('与扩展读数相符'), tr('与扩展读到的浏览器主版本不同。'));
     const preferred = locale(values.language);
     const intl = locale(values.locale);
-    add('语言与 Intl', preferred && intl && preferred.every((part, i) => !part || !intl[i] || part === intl[i]),
-      '共同的语言字段相符', '首选语言与日期格式语言不同。多语言环境也可能出现差异。');
-    for (const [name, key] of [['CSS 屏幕尺寸', 'cssScreen'], ['CSS 像素比', 'cssDpr']]) {
+    add(tr('语言与 Intl'), preferred && intl && preferred.every((part, i) => !part || !intl[i] || part === intl[i]),
+      tr('共同的语言字段相符'), tr('首选语言与日期格式语言不同。多语言环境也可能出现差异。'));
+    for (const [name, key] of [[tr('CSS 屏幕尺寸'), 'cssScreen'], [tr('CSS 像素比'), 'cssDpr']]) {
       add(name, ['相符', '不符'].includes(values[key]) ? values[key] === '相符' : null,
-        '媒体查询与页面读数相符', '媒体查询未匹配页面读数。请检查屏幕设置、缩放和浏览器支持。');
+        tr('媒体查询与页面读数相符'), tr('媒体查询未匹配页面读数。请检查屏幕设置、缩放和浏览器支持。'));
     }
     if (values.uaData === '可读取' && page?.engine === 'Gecko') {
-      add('UA 与设备提示', false, '', '页面 UA 标为 Firefox，仍能读取 userAgentData。');
+      add(tr('UA 与设备提示'), false, '', tr('页面 UA 标为 Firefox，仍能读取 userAgentData。'));
     }
     if (values.frameCheck?.includes('差异项')) {
-      add('同源嵌入页面', false, '', values.frameCheck + '。请核对框架保护范围。');
+      add(tr('同源嵌入页面'), false, '', reading('frameCheck', values.frameCheck) + tr('。请核对框架保护范围。'));
     }
     return checks;
   }
 
-  return {fields, hints, workers, samples, clean, authorized, inspect, settings, compare, consistency};
+  return {fields, hints, workers, samples, reading, clean, authorized, inspect, settings, compare, consistency};
 })();
 
 if (typeof document !== 'undefined') (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const api = globalThis.browser ?? chrome;
   const {fields, hints, workers, samples, authorized, inspect, settings, compare, consistency} = MoeCheck;
   const $ = id => document.getElementById(id);
@@ -186,25 +200,25 @@ if (typeof document !== 'undefined') (() => {
     return item;
   }
 
-  function row(label, value, expected) {
+  function row(label, value, expected, key) {
     const item = document.createElement('div');
-    const reading = node('dd', value || '未读到');
+    const reading = node('dd', MoeCheck.reading(key, value) || tr('未读到'));
     const match = compare(value, expected);
-    if (match) reading.append(node('small', match + ' · 目标 ' + expected, match === '读数不符' ? 'mismatch' : ''));
+    if (match) reading.append(node('small', match + tr(' · 目标 ') + expected, match === tr('读数不符') ? 'mismatch' : ''));
     item.append(node('dt', label), reading);
     return item;
   }
 
   function show(report, target, plan) {
-    const summary = plan?.summary ?? [['配置目标', target ? '规则状态未能读取' : '扩展本地环境，未应用站点偏好']];
+    const summary = plan?.summary ?? [[tr('配置目标'), target ? tr('规则状态未能读取') : tr('扩展本地环境，未应用站点偏好')]];
     $('scopeValues').replaceChildren(...summary.map(([label, value]) => row(label, value)));
-    $('readingsLabel').textContent = target ? '网站顶层页面实测' : '扩展本地实测';
+    $('readingsLabel').textContent = target ? tr('网站顶层页面实测') : tr('扩展本地实测');
     const differences = Object.entries(plan?.expected ?? {})
-      .filter(([key, value]) => compare(report.values[key], value) === '读数不符');
+      .filter(([key, value]) => compare(report.values[key], value) === tr('读数不符'));
     $('comparison').hidden = !differences.length;
     $('comparison').textContent = differences.length ? differences.length +
-      ' 项实测与目标不符。请刷新网站后重新检测，并检查授权和其他扩展。' : '';
-    $('source').textContent = target ? target.origin : '扩展本地环境';
+      tr(' 项实测与目标不符。请刷新网站后重新检测，并检查授权和其他扩展。') : '';
+    $('source').textContent = target ? target.origin : tr('扩展本地环境');
     const engine = typeof api.runtime.getBrowserInfo === 'function' ? 'Gecko' : 'Blink';
     const checks = consistency(report.values, engine, navigator.userAgent);
     $('consistency').replaceChildren(...checks.map(({label, message, review}) => {
@@ -213,7 +227,7 @@ if (typeof document !== 'undefined') (() => {
       return item;
     }));
     for (const [box, labels] of [['values', fields], ['hints', hints], ['workers', workers]]) {
-      $(box).replaceChildren(...Object.entries(labels).map(([key, name]) => row(name, report.values[key], plan?.expected[key])));
+      $(box).replaceChildren(...Object.entries(labels).map(([key, name]) => row(name, report.values[key], plan?.expected[key], key)));
     }
     $('samples').replaceChildren(...Object.entries(samples).map(([key, [name, method]]) => {
       const {state, style, readings} = report[key];
@@ -223,21 +237,21 @@ if (typeof document !== 'undefined') (() => {
       tag.id = key + 'State';
       title.append(node('h3', name), tag);
       const list = node('dl', '');
-      list.append(row('第一次', readings[0]), row('第二次', readings[1]));
+      list.append(row(tr('第一次'), readings[0]), row(tr('第二次'), readings[1]));
       card.append(title, node('p', method), list);
-      if (plan) card.append(node('p', '目标 · ' + MoeRules.protections[key][plan.profile[key]]));
+      if (plan) card.append(node('p', tr('目标 · ') + MoeRules.protections[key][plan.profile[key]]));
       return card;
     }));
     $('about').open = false;
     $('report').hidden = $('clearCheck').hidden = false;
-    $('runCheck').textContent = '重新检测';
+    $('runCheck').textContent = tr('重新检测');
   }
 
   function reset() {
     $('report').hidden = $('clearCheck').hidden = true;
     for (const id of ['scopeValues', 'comparison', 'readingsLabel', 'consistency', 'workers', 'samples', 'source', 'values', 'hints', 'status']) $(id).replaceChildren();
     $('status').className = '';
-    $('runCheck').textContent = '开始检测';
+    $('runCheck').textContent = tr('开始检测');
   }
 
   function busy(value) {
@@ -249,16 +263,16 @@ if (typeof document !== 'undefined') (() => {
     reset();
     busy(false);
     $('scope').textContent = selector.value === 'local' ?
-      '测量扩展页面的原生环境，不应用站点偏好。' + (targets.size ? '也可选择当前窗口中已授权的网页。' : '当前窗口没有可检测的已授权网页。') :
-      selector.value ? '测量此网站当前顶层页面。网站可察觉检测、修改读数或自行记录调用。' :
-      '指定网页已关闭、未授权或不可用。请选择其他环境。';
+      tr('测量扩展页面的原生环境，不应用站点偏好。') + (targets.size ? tr('也可选择当前窗口中已授权的网页。') : tr('当前窗口没有可检测的已授权网页。')) :
+      selector.value ? tr('测量此网站当前顶层页面。网站可察觉检测、修改读数或自行记录调用。') :
+      tr('指定网页已关闭、未授权或不可用。请选择其他环境。');
   }
 
   async function load(preferred) {
     reset();
     busy(true);
     targets.clear();
-    selector.replaceChildren(new Option('扩展本地环境', 'local'));
+    selector.replaceChildren(new Option(tr('扩展本地环境'), 'local'));
     try {
       const tabs = await api.tabs.query({currentWindow: true});
       const permitted = await Promise.all(tabs.map(tab => authorized(api, tab)));
@@ -266,11 +280,11 @@ if (typeof document !== 'undefined') (() => {
         if (!target) continue;
         const id = String(target.id);
         targets.set(id, target);
-        selector.add(new Option(target.origin + ' · 标签页 ' + id, id));
+        selector.add(new Option(target.origin + tr(' · 标签页 ') + id, id));
       }
     } catch { /* Local measurement remains available. */ }
     if (preferred && preferred !== 'local' && !targets.has(preferred)) {
-      selector.add(new Option('请选择检测环境', ''), 0);
+      selector.add(new Option(tr('请选择检测环境'), ''), 0);
       selector.value = '';
     } else {
       selector.value = preferred || 'local';
@@ -283,17 +297,17 @@ if (typeof document !== 'undefined') (() => {
     if (!target && selector.value !== 'local') return;
     reset();
     busy(true);
-    $('status').textContent = '正在读取环境并重复采样…';
+    $('status').textContent = tr('正在读取环境并重复采样…');
     let timer;
     try {
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       const plan = target ? settings(api, target, navigator.userAgent).catch(() => null) : null;
       const [report, config] = await Promise.race([Promise.all([inspect(api, target), plan]), timeout]);
       show(report, target, config);
-      $('status').textContent = target ? '检测完成。以下读数来自网站环境，可能被页面修改。' : '检测完成。以下为扩展本地读数。';
+      $('status').textContent = target ? tr('检测完成。以下读数来自网站环境，可能被页面修改。') : tr('检测完成。以下为扩展本地读数。');
     } catch {
       $('status').className = 'error';
-      $('status').textContent = target ? '未能完成检测。请检查网站授权和标签页状态，再更新列表重试。' : '检测超时或读取失败，请重试。';
+      $('status').textContent = target ? tr('未能完成检测。请检查网站授权和标签页状态，再更新列表重试。') : tr('检测超时或读取失败，请重试。');
     } finally {
       clearTimeout(timer);
       busy(false);

@@ -3,20 +3,21 @@
 // Lists are local snapshots of domain data, independent of the user's editable
 // site rules. No scripts, proxy policies, IP rules or remote includes are run.
 globalThis.MoeLists = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {maxBytes, maxEntries} = MoeCompiled;
   const all = ['http://*/*', 'https://*/*'];
   const base = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/';
 
   function source(category) {
     const key = category.trim().toLowerCase().replace(/\.list$/, '');
-    if (!/^[a-z0-9][a-z0-9@!_-]{0,79}$/.test(key)) throw Error('请填写有效的分类名，例如 apple。');
+    if (!/^[a-z0-9][a-z0-9@!_-]{0,79}$/.test(key)) throw Error(tr('请填写有效的分类名，例如 apple。'));
     return base + key + '.list';
   }
 
   // Keep the existing storage key so refreshing a saved category replaces it.
   const onlinePrefix = 'GeoSite · ';
   const displayName = name => name.startsWith(onlinePrefix)
-    ? '在线分类 · ' + name.slice(onlinePrefix.length) : name;
+    ? tr('在线分类 · ') + name.slice(onlinePrefix.length) : name;
 
   function isBroad(host) {
     return MoePublicSuffixes.has(host) || MoePublicSuffixes.has('*.' + host) ||
@@ -35,7 +36,7 @@ globalThis.MoeLists = (() => {
 
   function parse(input) {
     if (typeof input !== 'string' || input.length > maxBytes || input.includes('\0')) {
-      throw Error('请选择 5 MB 以内的域名文本列表。');
+      throw Error(tr('请选择 5 MB 以内的域名文本列表。'));
     }
     const entries = new Set(), broad = [];
     let skipped = 0, duplicates = 0;
@@ -58,9 +59,9 @@ globalThis.MoeLists = (() => {
       if (entries.has(key)) { duplicates++; continue; }
       entries.add(key);
       if (domain && isBroad(host)) broad.push(host);
-      if (entries.size > maxEntries) throw Error('单份列表最多 20 万条。');
+      if (entries.size > maxEntries) throw Error(tr('单份列表最多 20 万条。'));
     }
-    if (!entries.size) throw Error('没有可用域名。请选择 .mmr 或域名文本，不支持 IP 规则。');
+    if (!entries.size) throw Error(tr('没有可用域名。请选择 .mmr 或域名文本，不支持 IP 规则。'));
     return {text: [...entries].join('\n'), count: entries.size, broad, skipped, duplicates};
   }
 
@@ -80,8 +81,8 @@ globalThis.MoeLists = (() => {
       label: (rule.match === 'exact' ? '' : '*.') + rule.host, origins: MoeRules.patterns(rule),
     }));
     for (const item of items) result.push({label: displayName(item.name), origins: permissions(item)});
-    if (trackingEnabled) result.push({label: '第三方跟踪拦截', origins: all});
-    if (MoeRules.fallback(fallback)) result.push({label: '默认保护', origins: all});
+    if (trackingEnabled) result.push({label: tr('第三方跟踪拦截'), origins: all});
+    if (MoeRules.fallback(fallback)) result.push({label: tr('默认保护'), origins: all});
     return result;
   }
 
@@ -173,13 +174,13 @@ globalThis.MoeLists = (() => {
     // Only reuse entries already checked in this session. Always
     // recheck names, quotas, groups and permissions, even on a cache hit.
     const checked = new Map(previouslyValidated.map(item => [item.compiled ?? item.text, item]));
-    if (!Array.isArray(items) || items.length > 24) throw Error('最多保存 24 份规则集。');
+    if (!Array.isArray(items) || items.length > 24) throw Error(tr('最多保存 24 份规则集。'));
     let count = 0, length = 0;
     const names = new Set();
     return items.map(item => {
       if (!item || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 100 ||
           names.has(item.name) || !MoeRules.isGroup(item.group, groups)) {
-        throw Error('规则集名称、分组或内容无效。');
+        throw Error(tr('规则集名称、分组或内容无效。'));
       }
       const {name, group, text, compiled} = item;
       names.add(name);
@@ -194,13 +195,13 @@ globalThis.MoeLists = (() => {
         length += text.length;
         count += text.split('\n').length;
         if (checked.get(text)?.text !== text && parse(text).text !== text) {
-          throw Error('规则集格式无效，请重新加载。');
+          throw Error(tr('规则集格式无效，请重新加载。'));
         }
         result = {name, group, text};
       } else {
-        throw Error('规则集格式无效，请重新加载。');
+        throw Error(tr('规则集格式无效，请重新加载。'));
       }
-      if (length > maxBytes || count > maxEntries) throw Error('已保存的规则集合计最多 5 MB、20 万条。');
+      if (length > maxBytes || count > maxEntries) throw Error(tr('已保存的规则集合计最多 5 MB、20 万条。'));
       return result;
     });
   }

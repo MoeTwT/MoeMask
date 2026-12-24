@@ -3,6 +3,7 @@
 // Separate DNR rules keep a site's privacy preferences intact on an exception.
 // These are service endpoints, not an imported classification or a list of site owners.
 globalThis.MoeTracking = (() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
   const id = 1000000;
   const origins = Object.freeze(['http://*/*', 'https://*/*']);
   const builtins = Object.freeze([
@@ -19,7 +20,7 @@ globalThis.MoeTracking = (() => {
   ].sort());
 
   function names(list) {
-    if (!Array.isArray(list) || list.length > 500) throw Error('每栏最多填写 500 个域名。');
+    if (!Array.isArray(list) || list.length > 500) throw Error(tr('每栏最多填写 500 个域名。'));
     const hosts = list.map(value => {
       const host = MoeRules.normalizeHost(value);
       MoeRules.patterns({host, match: 'domain'}); // Reject IPs and public suffixes.
@@ -29,17 +30,17 @@ globalThis.MoeTracking = (() => {
   }
 
   function validate(input = {enabled: false}) {
-    if (typeof input?.enabled !== 'boolean') throw Error('跟踪拦截设置损坏，请重新保存。');
+    if (typeof input?.enabled !== 'boolean') throw Error(tr('跟踪拦截设置损坏，请重新保存。'));
     const pairs = input.pairs ?? [];
-    if (!Array.isArray(pairs) || pairs.length > 100) throw Error('最多填写 100 行配对例外。');
+    if (!Array.isArray(pairs) || pairs.length > 100) throw Error(tr('最多填写 100 行配对例外。'));
     const normalized = pairs.map(line => {
-      if (typeof line !== 'string') throw Error('配对例外格式无效。');
+      if (typeof line !== 'string') throw Error(tr('配对例外格式无效。'));
       const parts = line.trim().split(/\s+/);
-      if (parts.length !== 2) throw Error('配对例外每行填写发起域名和目标域名，中间用空格分隔。');
+      if (parts.length !== 2) throw Error(tr('配对例外每行填写发起域名和目标域名，中间用空格分隔。'));
       return parts.map(host => names([host])[0]).join(' ');
     });
     for (const key of ['scripts', 'frames']) {
-      if (input[key] !== undefined && typeof input[key] !== 'boolean') throw Error('第三方限制选项无效。');
+      if (input[key] !== undefined && typeof input[key] !== 'boolean') throw Error(tr('第三方限制选项无效。'));
     }
     return {enabled: input.enabled, exceptions: names(input.exceptions ?? []),
       scripts: Boolean(input.scripts), frames: Boolean(input.frames), pairs: [...new Set(normalized)].sort(),
@@ -112,14 +113,14 @@ globalThis.MoeTracking = (() => {
         await dnr.updateDynamicRules({removeRuleIds: old.map(r => r.id), addRules: desired});
         if (!same(await read())) throw Error();
       }
-      if (config.enabled && !granted) status.error = '第三方跟踪拦截已暂停，请重新授予所有网站权限。';
+      if (config.enabled && !granted) status.error = tr('第三方跟踪拦截已暂停，请重新授予所有网站权限。');
       status.active = Boolean(desired.length);
       if (status.active) {
         status.scripts = config.scripts;
         status.frames = config.frames;
       }
     } catch {
-      status.error = '无法确认第三方跟踪拦截状态，旧规则可能仍然有效。请在设置中重试。';
+      status.error = tr('无法确认第三方跟踪拦截状态，旧规则可能仍然有效。请在设置中重试。');
     }
     return status;
   }

@@ -1,0 +1,32 @@
+/* Keep untranslated controls out of view during the local language lookup. */
+.localizing body { visibility: hidden; }
+.preferencesTitle, .preferencesTitle label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.preferencesTitle { justify-content: space-between; margin-bottom: 8px; }
+.preferencesTitle select { margin: 0; width: auto; min-width: 125px; }
+.preferencesTitle label { color: var(--muted); }
+.preferencesTitle h1 { margin: 0; }
+html:not(:lang(zh)) .bar, html:not(:lang(zh)) .row,
+html:not(:lang(zh)) .bar .tools, html:not(:lang(zh)) .bar nav { flex-wrap: wrap; }
+html:not(:lang(zh)) .top .bar { height: auto; min-height: 70px; padding-block: 10px; }
+html:not(:lang(zh)) .popup .bar .tools { gap: 4px; }
+html:not(:lang(zh)) .popup .bar .link { padding-inline: 3px; }
+html:not(:lang(zh)) .badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+html:not(:lang(zh)) .switch button { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+html:not(:lang(zh)) .fingerprint summary span { float: none; display: block; text-align: start; max-width: 100%; }
+html:not(:lang(zh)) .entry, html:not(:lang(zh)) .entry .tools { flex-wrap: wrap; }
+html:not(:lang(zh)) .entry .tools { max-width: 100%; }
+html:not(:lang(zh)) :is(p, label, button, summary, h1, h2, h3, dt, dd) { overflow-wrap: anywhere; }
+html:not(:lang(zh)) .fingerprint summary { line-height: 1.45; }
+html:not(:lang(zh)) .popup dl div { flex-wrap: wrap; }
+html:not(:lang(zh)) .popup dd { max-width: 100%; }
+:lang(fa) { letter-spacing: normal; }
+:root[dir="rtl"] body { line-height: 1.85; }
+:root[dir="rtl"] :is(code, .brand, #host, #ruleHost, #category, #listFilter, textarea, input[type="url"]) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+:root[dir="rtl"] :is(.entry strong, dd, .badge) { unicode-bidi: plaintext; }
+:root[dir="rtl"] :is(#reload, .popup #requests) { margin-left: 0; margin-right: auto; }
+:root[dir="rtl"] .dot { margin-right: 0; margin-left: 7px; }
+:root[dir="rtl"] .removeGroup { float: left; }
+:root[dir="rtl"] .popup dd { text-align: right; }
