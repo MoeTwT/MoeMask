@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
   <app appid="gdokcdghhdnmkeihioakokphlcplhnem">
-    <updatecheck codebase="https://github.com/MoeTwT/MoeMask/releases/download/v0.6.5/MoeMask-chrome-0.6.5.crx" version="0.6.5" hash_sha256="f00c73defc240e05b24f1aca4bf2956e3f433a835de090d70ca32c149f61ed50" prodversionmin="120" />
+    <updatecheck codebase="https://github.com/MoeTwT/MoeMask/releases/download/v0.6.6/MoeMask-chrome-0.6.6.crx" version="0.6.6" hash_sha256="59b1554a71e39db722da74abdd36656613fd0133f67e0cdb5cbc13d1f2ca64ca" prodversionmin="120" />
   </app>
 </gupdate>
