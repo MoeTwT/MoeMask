@@ -75,6 +75,11 @@ def collect(root, browser):
         if license_path.is_symlink() or 'LICENSE.txt' in files:
             raise ValueError('Invalid or duplicate project license')
         files['LICENSE.txt'] = license_path.read_bytes()
+    if 'exit-zone-ui.js' in files:
+        source = root.parent / 'worker' / 'index.mjs'
+        if source.parent.is_symlink() or source.is_symlink() or 'worker-source.txt' in files:
+            raise ValueError('Invalid or duplicate Worker template')
+        files['worker-source.txt'] = source.read_bytes()
     return files
 
 

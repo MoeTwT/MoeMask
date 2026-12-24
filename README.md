@@ -68,6 +68,8 @@ MoeMask checks on save, on request and roughly every 30 minutes. Startup and ext
 
 **The result reflects the route to the lookup service.** Make sure the service uses the same network exit as the sites in the group. Different routes, multiple exits and inaccurate location databases can produce inconsistent results. MoeMask does not read proxy settings or switch routes. It starts with the last successful result and keeps it if a check fails. Check the timestamp before relying on a cached result. Until the first success, it uses the group's fixed zone or UTC if unset.
 
+If Cloudflare rejects the repository URL, expand **仓库地址无效？直接复制 Worker 代码** in the time zone settings (v0.6.5+). Use **复制 Worker 代码** to copy the bundled source. Create a Hello World Worker in Cloudflare, replace its entire example in **Edit code**, deploy and check the logging settings. This route works without Git integration.
+
 ## Default protection
 
 **Settings → Default protection** (默认保护) controls sites without a matching rule. It starts in native mode, even if you previously granted access to all sites.

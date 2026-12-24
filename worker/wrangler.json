@@ -1,7 +1,0 @@
-{
-  "name": "moemask-timezone",
-  "main": "index.mjs",
-  "compatibility_date": "2025-09-01",
-  "workers_dev": true,
-  "observability": {"enabled": false}
-}

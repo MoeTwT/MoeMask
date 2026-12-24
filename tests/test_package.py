@@ -81,3 +81,14 @@ class PackagingTests(unittest.TestCase):
         for browser in BROWSERS:
             with ZipFile(self.out / f'MoeMask-{browser}-1.2.3.zip') as z:
                 self.assertEqual(z.read('LICENSE.txt'), b'MIT fixture')
+
+    def test_worker_template_is_a_local_text_copy_in_both_browsers(self):
+        (self.source / 'common' / 'exit-zone-ui.js').write_text('void 0;')
+        worker = self.root / 'worker'
+        worker.mkdir()
+        source = (Path(__file__).resolve().parents[1] / 'worker/index.mjs').read_bytes()
+        (worker / 'index.mjs').write_bytes(source)
+        build(self.source, self.out)
+        for browser in BROWSERS:
+            with ZipFile(self.out / f'MoeMask-{browser}-1.2.3.zip') as bundle:
+                self.assertEqual(bundle.read('worker-source.txt'), source)

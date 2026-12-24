@@ -84,6 +84,13 @@
       </div>
       <div id="zoneDetails" hidden>
         <p>推荐使用自己的检测服务。<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/MoeTwT/MoeMask/tree/main/worker" target="_blank" rel="noopener noreferrer">部署到 Cloudflare ↗</a> 后，把返回时区名的 HTTPS 地址粘贴到下方。请确保它和目标网站使用同一出口。</p>
+        <details class="coverage" id="workerSetup">
+          <summary>仓库地址无效？直接复制 Worker 代码</summary>
+          <p>在 Cloudflare 的 Workers 和 Pages 中选择「创建应用 → 从 Hello World 开始」。创建后打开「编辑代码」，用下方内容替换全部示例并部署。无需关联 Git。请单独核对控制台的日志设置。</p>
+          <textarea id="workerSource" rows="6" readonly dir="ltr" aria-label="时区 Worker 源码" spellcheck="false"></textarea>
+          <button type="button" class="link" id="copyWorker" disabled>复制 Worker 代码</button>
+          <p id="workerMessage" role="status"></p>
+        </details>
         <label>检测地址 · 每行一个，最多 4 个不同主机<textarea rows="3" id="zoneUrl" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://your-worker.example.org/"></textarea></label>
         <p>保存后立即检测，之后约每 30 分钟轮流查询一家。服务能看到连接 IP，扩展不发送浏览网址、规则或 Cookie。支持纯文本时区名和含 timezone 的 JSON。检测失败时沿用上次结果，暂无结果时用分组时区或 UTC。</p>
       </div>

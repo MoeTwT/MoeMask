@@ -304,7 +304,7 @@ dialog::backdrop { background: #1e1b3652; }
 #trackingMessage { color: var(--accent); }
 #trackingMessage.error { color: #a53947; }
 #tracking .columns, #saveTracking { margin-top: 12px; }
-#zoneUrl, #tracking textarea {
+#workerSource, #zoneUrl, #tracking textarea {
   margin-top: 6px;
   display: block;
   width: 100%;

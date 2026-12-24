@@ -6,6 +6,27 @@
   const state = $('zoneState'), status = $('zoneMessage'), check = $('zoneCheck');
   let active, dirty = false, busy = false;
 
+  // This is the packaged text users can paste into their own dashboard.
+  // Do not fetch project code from a remote provider or execute the template.
+  const source = $('workerSource'), copy = $('copyWorker'), feedback = $('workerMessage');
+  $('workerSetup').ontoggle = () => run(async () => {
+    if (!$('workerSetup').open || source.value) return;
+    const response = await fetch(api.runtime.getURL('worker-source.txt'));
+    if (!response.ok) throw Error('未能打开本地模板，请核对扩展安装包。');
+    source.value = await response.text();
+    copy.disabled = false;
+  }, feedback);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(source.value);
+      feedback.textContent = '代码已复制。部署后请将生成的 HTTPS 地址填入下方。';
+    } catch {
+      source.focus();
+      source.select();
+      feedback.textContent = '代码已选中，请手动复制。';
+    }
+  };
+
   function controls() {
     const enabled = Boolean(group.value);
     group.disabled = busy;
