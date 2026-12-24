@@ -11,7 +11,9 @@
   <script defer src="compiled.js"></script>
   <script defer src="lists.js"></script>
   <script defer src="templates.js"></script>
+  <script defer src="exit-zone.js"></script>
   <script defer src="options.js"></script>
+  <script defer src="exit-zone-ui.js"></script>
   <script defer src="navigation.js"></script>
   <script defer src="list-ui.js"></script>
   <script defer src="tracking.js"></script>
@@ -70,6 +72,25 @@
         <p>分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。字体只改变网页显示，无法隐藏已安装的字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。</p>
       </details>
     </form>
+    <section id="exitZone" class="card" aria-labelledby="zoneTitle">
+      <div class="row">
+        <h2 id="zoneTitle">跟随出口时区</h2>
+        <span class="badge" id="zoneState">读取中</span>
+      </div>
+      <p>只覆盖所选分组的显示时区。另一组保持原设置，单站时区优先。切换节点后可立即检测，已打开的网页需刷新。</p>
+      <div class="row zoneControls">
+        <label>自动检测的分组<select id="zoneGroup" disabled autocomplete="off"></select></label>
+        <button class="primary" id="zoneSave" disabled>保存并检测</button>
+        <button id="zoneCheck" hidden>立即检测</button>
+      </div>
+      <div id="zoneDetails" hidden>
+        <p>开启后会在保存、浏览器启动、扩展更新及每 5 分钟访问下方服务。服务可看到连接 IP，扩展不发送浏览网址、规则或 Cookie，不保存 IP。请让检测服务与目标网站使用同一出口。</p>
+        <label>检测地址<input type="url" id="zoneUrl" autocomplete="off" spellcheck="false" dir="ltr"></label>
+        <p>可使用自建 HTTPS 服务，返回纯文本时区名，例如 Asia/Tokyo。失败时沿用上次结果，首次失败使用分组固定值，未指定时用 UTC。</p>
+      </div>
+      <p id="zoneLast" hidden></p>
+      <p id="zoneMessage" role="status"></p>
+    </section>
     <section id="fallback" class="card" aria-labelledby="fallbackTitle">
       <div class="row">
         <h2 id="fallbackTitle">默认保护 <span class="badge" id="fallbackState">读取中</span></h2>

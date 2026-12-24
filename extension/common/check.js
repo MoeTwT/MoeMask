@@ -86,6 +86,7 @@ globalThis.MoeCheck = (() => {
     const fallback = state.list?.host === host ? {host, match: 'list', group: state.list.group} :
       MoeRules.fallback(state.fallback);
     const profile = MoeRules.resolve(config, host, fallback);
+    if (state.exitTimezone) profile.timezone = state.exitTimezone;
     const identity = MoeRules.identity(profile.ua, profile.os, browserUA);
     const expected = {
       ua: identity?.ua, platform: identity?.platform, oscpu: identity?.oscpu,

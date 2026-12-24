@@ -76,6 +76,12 @@
       }
       select.onchange = () => preview(id);
       label.append(select);
+      if (!rule && key === 'timezone') {
+        const note = node('small');
+        note.id = id + 'ZoneNote';
+        note.hidden = true;
+        label.append(note);
+      }
       grid.append(label);
     }
     const reset = node('button', rule ? '全部跟随分组' : '全部恢复原生', 'link');
@@ -253,11 +259,13 @@
   $('permissions').before(result);
 
   async function snapshot() {
-    const [{origins = []}, current, {domainLists = [], tracking, fallback}] = await Promise.all([
-      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'fallback']),
+    const [{origins = []}, current, {domainLists = [], tracking, fallback, exitZone}] = await Promise.all([
+      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'fallback', 'exitZone']),
     ]);
     const items = MoeLists.validateSaved(domainLists);
     const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled, fallback);
+    const selected = MoeExitZone.selection(exitZone);
+    if (selected) deps.push({label:'出口时区检测', origins:selected.origins});
     const unused = MoeLists.unusedOrigins(deps, origins);
     return {origins, deps, unused};
   }
@@ -453,7 +461,8 @@
     change.addListener(invalidate);
   }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback)) invalidate();
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback ||
+        changes.exitZone?.newValue?.url !== changes.exitZone?.oldValue?.url)) invalidate();
   });
 
   async function refresh(message) {

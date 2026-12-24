@@ -1,6 +1,6 @@
 'use strict';
 
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js', 'exit-zone.js');
 if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) importScripts('accelerate.js');
 
 (() => {
@@ -29,7 +29,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   async function syncScripts(scripts, verify = false) {
     const current = await registered();
     const wanted = new Map(scripts.map(script => [script.id, script]));
-    const obsolete = [];
+    const obsolete = [], updates = [];
     const same = (a = [], b = []) => a.length === b.length && a.every((v, i) => v === b[i]);
     function samePatterns(a = [], b = []) {
       if (a.length !== b.length) return false;
@@ -38,20 +38,30 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     }
     for (const old of current) {
       const next = wanted.get(old.id);
-      if (next && old.persistAcrossSessions !== false && same(old.js, next.js) && samePatterns(old.matches, next.matches)
+      if (next && old.persistAcrossSessions !== false && samePatterns(old.matches, next.matches)
           && samePatterns(old.excludeMatches, next.excludeMatches)
           && old.world === next.world && old.runAt === next.runAt && Boolean(old.allFrames) === next.allFrames
           && Boolean(old.matchOriginAsFallback) === Boolean(next.matchOriginAsFallback)) {
+        if (!same(old.js, next.js)) {
+          if (!api.scripting.updateContentScripts) {
+            obsolete.push(old.id);
+            continue;
+          }
+          // Pass the whole registration. With a js-only update Chrome can
+          // reset MAIN-world flags and fail the subsequent readback.
+          updates.push(next);
+        }
         wanted.delete(old.id);
       } else {
         obsolete.push(old.id);
       }
     }
-    if (verify && (obsolete.length || wanted.size)) throw Error('页面脚本校验失败');
+    if (verify && (obsolete.length || wanted.size || updates.length)) throw Error('页面脚本校验失败');
     if (obsolete.length || wanted.size) await setReady();
+    if (updates.length) await api.scripting.updateContentScripts(updates);
     if (obsolete.length) await api.scripting.unregisterContentScripts({ids: obsolete});
     if (wanted.size) await api.scripting.registerContentScripts([...wanted.values()]);
-    return obsolete.length || wanted.size ? syncScripts(scripts, true) : current;
+    return obsolete.length || wanted.size || updates.length ? syncScripts(scripts, true) : current;
   }
 
   // Keep profile rules separate from tracker blocking, including during rollback.
@@ -115,7 +125,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     }));
   }
 
-  async function prepare(config, domainLists, mode) {
+  async function prepare(config, domainLists, mode, zone = null) {
+    // Preserve the user's fixed preference for export, rollback and disable.
+    const effective = zone ? {...config, groups: {...config.groups,
+      [zone.group]: {...config.groups[zone.group], timezone: zone.value}}} : config;
     const requested = rules.fallback(mode);
     const fallback = requested && await api.permissions.contains({origins: MoeLists.all}) ? requested : null;
     const fallbackPending = Boolean(requested && !fallback);
@@ -135,10 +148,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     // Display names do not affect the registration plan. Compare large validated
     // payloads directly instead of serializing them into another multi-MB string.
     const groups = Object.values(config.groups).map(({name, ...prefs}) => prefs);
-    const snapshot = JSON.stringify([groups, config.rules, granted, protection, fallbackMode, fallbackPending,
+    const snapshot = JSON.stringify([groups, zone, config.rules, granted, protection, fallbackMode, fallbackPending,
       items.map(({name, group}) => [name, group])]);
-    return {config, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,
-      resolve: rules.resolver(config), indices: new Map(config.rules.map((rule, i) => [rule, i]))};
+    return {config, effective, zone, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,
+      resolve: rules.resolver(effective), indices: new Map(config.rules.map((rule, i) => [rule, i]))};
   }
 
   function samePayloads(items, previous) {
@@ -204,7 +217,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         return;
       }
     }
-    const plan = MoeProfiles.plan(config, granted, ua, seeds, next.lists, next.fallback, startupURL);
+    const plan = MoeProfiles.plan(next.effective, granted, ua, seeds, next.lists, next.fallback, startupURL);
     plan.scripts = await compact(plan.scripts);
     const [installed, scripts] = await install(plan, progress);
     next.active = plan.active;
@@ -213,7 +226,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
 
   async function restore(verified) {
     // Re-read after failure: permissions or scope may have changed mid-update.
-    const {config: saved, domainLists = [], fallback} = await api.storage.local.get(['config', 'domainLists', 'fallback']);
+    const {config: saved, domainLists = [], fallback, exitZone} = await api.storage.local.get(['config', 'domainLists', 'fallback', 'exitZone']);
     const source = rules.validate(saved ?? rules.defaults());
     const old = rules.validate(verified.config);
     const key = rule => rule.match + ':' + rule.host;
@@ -233,7 +246,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const restoreDefault = verified.fallback === fallback && Array.isArray(domainLists) &&
       domainLists.length === items.length && refs.every((ref, i) =>
         ref.name === items[i].name && ref.group === items[i].group);
-    const previous = await prepare(old, items, restoreDefault ? fallback : null);
+    const requestedZone = globalThis.MoeExitZone?.effective(old, exitZone);
+    const previousZone = requestedZone && verified.zone?.group === requestedZone.group &&
+      MoeExitZone.zones.includes(verified.zone.value) ? verified.zone : requestedZone;
+    const previous = await prepare(old, items, restoreDefault ? fallback : null, previousZone);
     if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
       throw Error('无可恢复规则');
     }
@@ -245,8 +261,9 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     return previous;
   }
 
-  async function checkpoint({config, granted, fallbackMode, receipt}, refs, verified) {
+  async function checkpoint({config, granted, fallbackMode, receipt, zone}, refs, verified) {
     const value = {config, granted, refs, fallback: fallbackMode};
+    if (zone) value.zone = zone;
     if (receipt) value.receipt = receipt;
     if (JSON.stringify(verified) !== JSON.stringify(value)) {
       await api.storage.local.set({verifiedProfiles: value});
@@ -257,11 +274,12 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     let verified;
     const progress = {phase: '站点配置'};
     try {
-      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback']);
+      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback', 'exitZone']);
       navigation = MoeNavigation.settings(data.navigation);
       verified = data.verifiedProfiles;
       const config = rules.validate(data.config ?? rules.defaults());
-      const next = await prepare(config, data.domainLists ?? [], data.fallback);
+      const next = await prepare(config, data.domainLists ?? [], data.fallback,
+        globalThis.MoeExitZone?.effective(config, data.exitZone));
       if (context?.snapshot === next.snapshot && !context.error && samePayloads(next.items, context.items)) {
         // Only labels may have changed. Keep the resolver and its rule identities together.
         for (const [id, group] of Object.entries(config.groups)) context.config.groups[id].name = group.name;
@@ -343,6 +361,9 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         if (inherited && !item) state.fallback = context.fallbackMode;
         const index = inherited ? config.rules.length + (listIndex ?? context.items.length) : context.indices.get(choice.rule);
         if (state.fallback || granted[index]) {
+          if (context.zone?.group === choice.group && !Object.hasOwn(choice.rule, 'timezone')) {
+            state.exitTimezone = choice.timezone;
+          }
           font = choice.font;
           state.fingerprintReady = Boolean(context.active[index] && !error);
           if ((choice.ua || choice.os) && !rules.identity(choice.ua, choice.os, globalThis.navigator?.userAgent)) {
@@ -532,6 +553,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     }
   }
   watchRTC();
+  if (api.alarms) MoeExitZone.start(api, () => enqueue(async () => {
+    await respond({type: 'refresh'});
+    if (context?.error) throw Error('时区应用失败');
+  }));
   api.runtime.onInstalled.addListener(refresh);
   api.runtime.onStartup.addListener(refresh);
   api.permissions.onAdded.addListener(refresh);

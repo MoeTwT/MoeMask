@@ -36,6 +36,7 @@
     const rows = Object.entries(fingerprintLabels).map(([key, name]) => {
       const row = node('div');
       const overridden = choice.rule && choice.rule.match !== 'default' && Object.hasOwn(choice.rule, key);
+      if (key === 'timezone' && !$('checkExitZone').hidden) values[key] = choice.timezone + ' · 跟随出口';
       const text = node('dd', (overridden ? '单站 · ' : '') + values[key]);
       if (key === 'memory' && choice.memory && !('deviceMemory' in navigator)) {
         text.append('（接口不可用）');
@@ -86,6 +87,8 @@
     const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
     const fallback = source ? {group: source.group, match: 'list', host} : MoeRules.fallback(state.fallback);
     choice = MoeRules.resolve(config, host, fallback);
+    $('checkExitZone').hidden = !state.exitTimezone;
+    if (state.exitTimezone) choice.timezone = state.exitTimezone;
     const {rule, font, language} = choice;
     $('navigationState').hidden = !state.navigation;
     $('navigationState').textContent = state.navigation || '';
@@ -119,6 +122,17 @@
     $('grantSite').textContent = defaultPending ? '前往默认保护设置' : '授权此规则';
     $('reload').hidden = !state.languageReady && !state.fingerprintReady && type !== 'refresh';
   }
+
+  $('checkExitZone').onclick = () => run(async () => {
+    const button = $('checkExitZone');
+    button.disabled = true;
+    try {
+      const result = await api.runtime.sendMessage({type:'checkExitZone'});
+      await render('status');
+      if (!result?.ok) throw Error('检测或应用失败，请到设置中检查出口时区。');
+      MoeUI.notice('时区已更新，请刷新网页。');
+    } finally { button.disabled = false; }
+  });
 
   async function change(group) {
     const rules = config.rules.filter(r => r.match !== 'exact' || r.host !== host);

@@ -647,6 +647,35 @@ def check_fallback(driver, url, server):
     profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
     print('Default protection, first request and script, overrides and disable passed', flush=True)
 
+    # Simulate the local lookup cache without contacting a geolocation service.
+    # Reuse the same browser registrations across changes, including a zone
+    # outside the short manual menu. Read window.first, not the settings UI.
+    for zone, expected in [('Pacific/Auckland', 'Pacific/Auckland'),
+                           ('America/Los_Angeles', 'America/Los_Angeles'), (None, 'Asia/Tokyo')]:
+        driver.switch_to.window(settings)
+        result = driver.execute_async_script("""
+          const [zone, done] = arguments, {api} = MoeUI;
+          (async () => {
+            const config = MoeRules.defaults();
+            config.groups.personal.timezone = 'Asia/Shanghai';
+            config.groups.reading.timezone = 'Asia/Tokyo';
+            config.rules = [{host:'portal.test',match:'domain',group:'reading'},
+              {host:'a.b.portal.test', match:'exact',group:'reading',timezone:'Europe/London'}];
+            const exitZone = zone && {group:'reading', url:'https://portal.test/zone', zone};
+            await api.storage.local.set({exitZone, config, fallback:'personal', domainLists:[]});
+            const state = await api.runtime.sendMessage({type:'refresh'});
+            done(state.error || state.protection);
+          })().catch(e => done(e.message));
+        """, zone)
+        assert result == 'normal', result
+        driver.switch_to.window(site)
+        for host, value in [('portal.test', expected), ('a.b.portal.test', 'Europe/London'),
+                            ('fresh.test', 'Asia/Shanghai')]:
+            first, _, _ = visit(host)
+            assert first['timezone'] == value, (host, first, value)
+    print('Exit zone changes, fixed group, explicit override and disable passed', flush=True)
+
+
 
 def check_navigation(driver, url, server):
     from selenium.webdriver.common.action_chains import ActionChains

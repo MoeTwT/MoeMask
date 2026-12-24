@@ -100,7 +100,10 @@ globalThis.MoeProfiles = (() => {
       result.js.push(file('identity', persona.key));
     }
     for (const field of scriptFields) {
-      if (prefs[field] && !fixedScopes.includes(prefs[field])) result.js.push(file(field, prefs[field]));
+      if (field === 'timezone' && prefs.timezone && !Object.hasOwn(fingerprints.timezone, prefs.timezone)) {
+        if (!MoeExitZone.zones.includes(prefs.timezone)) throw Error('未知时区');
+        result.js.push(file('zone', prefs.timezone), 'profiles/zone-apply.js');
+      } else if (prefs[field] && !fixedScopes.includes(prefs[field])) result.js.push(file(field, prefs[field]));
     }
     for (const {scope, mask, label} of fixedChoices(config, rule)) {
       const seed = seeds.get(label);

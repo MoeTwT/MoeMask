@@ -324,3 +324,12 @@ dialog::backdrop { background: #1e1b3652; }
 #fallbackHint, #fallbackMessage { color: var(--accent); }
 #fallbackMessage:empty { display: none; }
 #fallbackMessage.error { color: #a53947; }
+
+#exitZone .row { flex-wrap: wrap; }
+#exitZone .zoneControls { align-items: flex-end; margin-top: 12px; }
+#exitZone .zoneControls label { flex: 1 1 220px; min-width: 0; }
+#zoneDetails label { margin-top: 12px; }
+#zoneState { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#zoneMessage, .fingerprint label small { color: var(--accent); }
+#zoneMessage:empty { display: none; }
+#zoneMessage.error { color: #a53947; }
