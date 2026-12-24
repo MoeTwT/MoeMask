@@ -198,3 +198,14 @@ test('saved list cache shares only decoded contents and revalidates every metada
   assert.throws(() => MoeLists.validateSaved([{...record, compiled:'broken'}]));
   assert.deepEqual(MoeLists.validateSaved([]), []);
 });
+
+test('cached domain lists still require an existing custom group', () => {
+  const {groups} = MoeRules.defaults();
+  const id = 'g_' + '1'.repeat(32);
+  groups[id] = {...groups.reading, name:'News'};
+  const rows = [{name:'news', group:id, text:'+.example.org'}];
+  const saved = MoeLists.validate(rows, [], groups);
+  assert.equal(saved[0].group, id);
+  delete groups[id];
+  assert.throws(() => MoeLists.validate(rows, saved, groups));
+});

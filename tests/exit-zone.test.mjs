@@ -13,8 +13,8 @@ const configure = {type:'setExitZone', settings};
 const check = {type:'checkExitZone'};
 const source = readFileSync(new URL('../extension/common/exit-zone.js', import.meta.url), 'utf8');
 
-function setup() {
-  const data = {}, events = {}, calls = [], alarms = new Map();
+function setup(data = {}) {
+  const events = {}, calls = [], alarms = new Map();
   const event = name => ({addListener: f => { events[name] = f; }});
   const api = {
     storage:{local:{get:async () => structuredClone(data), remove:async k => { delete data[k]; },
@@ -22,10 +22,14 @@ function setup() {
     runtime:{id:'test', getURL:s => 'moz-extension://test/' + s, onMessage:event('message'),
       onStartup:event('startup'), onInstalled:event('install')},
     alarms:{onAlarm:event('alarm'), create:async (id,s) => alarms.set(id,s), clear:async id => alarms.delete(id)},
-    permissions:{contains:async ({origins}) => origins[0] === 'https://proxy.example/*' && !api.denied},
+    permissions:{contains:async ({origins}) => !api.denied &&
+      origins.every(origin => api.grants.has(origin))},
+    grants: new Set(['https://proxy.example/*']),
     response: () => new Response('Pacific/Auckland\n'), refreshes:0,
   };
-  const context = vm.createContext({URL, AbortController, TextDecoder, setTimeout, clearTimeout,
+  let now = Date.parse('2026-01-01T00:00:00Z');
+  class Clock extends Date { static now() { return now; } }
+  const context = vm.createContext({MoeRules, Date:Clock, URL, AbortController, TextDecoder, setTimeout, clearTimeout,
     fetch(url, options) {
       calls.push({url, options});
       return api.response(options);
@@ -38,7 +42,7 @@ function setup() {
   const send = (msg, page='options.html') => new Promise(resolve => {
     if (!events.message(msg, {id:'test', url:api.runtime.getURL(page)}, resolve)) resolve(null);
   });
-  return {api, data, events, calls, alarms, send};
+  return {api, data, events, calls, alarms, send, tick(ms) { now += ms; }};
 }
 
 test('endpoint and clock accept only HTTPS and packaged IANA zone names', () => {
@@ -55,7 +59,7 @@ test('endpoint and clock accept only HTTPS and packaged IANA zone names', () => 
 });
 
 test('explicit opt-in only, silent retries, change-only reconciliation and erase on disable', async () => {
-  const {api, data, events, calls, alarms, send} = setup();
+  const {api, data, events, calls, alarms, send, tick} = setup();
   await events.startup();
   await events.install();
   assert.equal(await send(configure,'popup.html'), null);
@@ -63,7 +67,7 @@ test('explicit opt-in only, silent retries, change-only reconciliation and erase
   assert.equal((await send(check)).ok, false);
   assert.equal(calls.length, 0);
   assert.equal((await send(configure)).ok, true);
-  assert.equal(alarms.get('moemask-exit-zone').periodInMinutes, 5);
+  assert.equal(alarms.get('moemask-exit-zone').periodInMinutes, 30);
   const [{url, options}] = calls;
   assert.equal(url, settings.url);
   assert.equal(options.credentials, 'omit');
@@ -77,6 +81,10 @@ test('explicit opt-in only, silent retries, change-only reconciliation and erase
   await send(check,'popup.html');
   assert.equal(api.refreshes, before);
   api.response = () => new Response('Europe/London');
+  await events.startup();
+  await events.install();
+  assert.equal(calls.length, 2);
+  tick(1800000);
   await events.startup();
   assert.equal(api.refreshes, before + 1);
   assert.equal(data.exitZone.zone, 'Europe/London');
@@ -98,8 +106,9 @@ test('explicit opt-in only, silent retries, change-only reconciliation and erase
 });
 
 test('an alarm and manual check share one lookup, late responses cannot revive disabled mode', async () => {
-  const {api, data, events, calls, send} = setup();
+  const {api, data, events, calls, send, tick} = setup();
   await send(configure);
+  tick(1800000);
   let resolve;
   api.response = () => new Promise(r => { resolve = r; });
   events.alarm({name:'moemask-exit-zone'});
@@ -146,4 +155,104 @@ test('failed registration keeps the last usable time zone and retries on the nex
   assert.ok((await send(check)).ok);
   assert.equal(data.exitZone.zone, 'Europe/London');
   assert.equal(data.exitZone.failed, false);
+});
+
+const backup = 'https://worker.example/zone';
+const multiple = {type:'setExitZone', settings:{group:'reading', urls:[settings.url, backup]}};
+
+test('accept legacy single-source settings and up to four distinct opted-in hosts', () => {
+  assert.equal(MoeExitZone.standard, '');
+  assert.deepEqual(MoeExitZone.selection(settings).urls, [settings.url]);
+  const selected = MoeExitZone.selection(multiple.settings);
+  assert.deepEqual(selected.origins, ['https://proxy.example/*', 'https://worker.example/*']);
+  assert.equal(selected.url, selected.urls[0]);
+  const urls = Array.from({length:5}, (_, i) => 'https://host' + i + '.example/');
+  assert.equal(MoeExitZone.selection({...settings, urls:urls.slice(1)}).urls.length, 4);
+  for (const invalid of [urls, [], null, [null], [settings.url, 'http://worker.example/'],
+    [settings.url, 'https://PROXY.EXAMPLE/different'], [settings.url, 'https://proxy.example./']]) {
+    assert.equal(MoeExitZone.selection({...settings, urls:invalid}), null);
+  }
+});
+
+test('rotate one opted-in host per attempt across restarts; never persist IP or JSON data', async () => {
+  const {api, data, calls, send} = setup();
+  assert.ok((await send(multiple)).error);
+  assert.equal(calls.length, 0);
+  api.grants.add('https://worker.example/*');
+  assert.ok((await send(multiple)).ok);
+  assert.deepEqual(calls.map(c => c.url), [settings.url]);
+  const next = setup(data);
+  next.api.grants.add('https://worker.example/*');
+  next.api.response = () => Response.json({timezone:{id:'Asia/Tokyo'}, ip:'192.0.2.3'});
+  await next.events.startup();
+  assert.equal(next.calls.length, 0);
+  next.tick(1800000);
+  await next.events.startup();
+  assert.equal(data.exitZone.zone, 'Asia/Tokyo');
+  assert.equal(data.exitZone.lastSource, backup);
+  assert.equal(JSON.stringify(data).includes('192.0.2.3'), false);
+  next.api.response = () => Response.json({time_zone:{name:'Asia/Seoul'}});
+  assert.ok((await next.send(check)).ok);
+  assert.equal(data.exitZone.zone, 'Asia/Seoul');
+  next.api.grants.delete('https://worker.example/*');
+  next.api.response = () => Response.json({timezone:'Europe/London'});
+  assert.ok((await next.send(check)).ok);
+  assert.equal(data.exitZone.zone, 'Europe/London');
+  assert.deepEqual(next.calls.map(c => c.url), [backup, settings.url, settings.url]);
+});
+
+test('honor Retry-After on manual checks and reorder, including when all providers are cooling down', async () => {
+  const {api, data, calls, send, tick} = setup();
+  api.grants.add('https://worker.example/*');
+  api.response = () => new Response(null, {status:429, headers:{'Retry-After':'3600'}});
+  assert.equal((await send(multiple)).ok, false);
+  assert.equal(calls.length, 1);
+  api.response = () => new Response(null, {status:503, headers:{'Retry-After':'Thu, 01 Jan 2026 00:40:00 GMT'}});
+  assert.equal((await send(check)).ok, false);
+  assert.deepEqual(calls.map(c => c.url), [settings.url, backup]);
+  assert.equal((await send({...multiple, settings:{group:'reading', urls:[backup, settings.url]}})).ok, false);
+  assert.equal(calls.length, 2);
+  assert.equal(data.exitZone.failed, true);
+  tick(30 * 60000);
+  assert.equal((await send(check)).ok, false);
+  assert.equal(calls.length, 2);
+  tick(10 * 60000);
+  api.response = () => new Response('UTC');
+  assert.ok((await send(check)).ok);
+  assert.equal(calls.at(-1).url, backup);
+  tick(20 * 60000);
+  assert.ok((await send(check)).ok);
+  assert.equal(calls.at(-1).url, settings.url);
+});
+
+test('invalid or oversized JSON leaves the successful time and value intact', async () => {
+  const {api, data, send, tick} = setup();
+  assert.ok((await send(configure)).ok);
+  const checked = data.exitZone.checked;
+  tick(1000);
+  for (const payload of [{timezone:'Asia/Tokyo', success:false}, {time_zone:'not-a-zone'},
+    {timezone:'UTC', extra:'x'.repeat(16384)}, {timezone:{name:'../../other'}}, {timezone:['UTC']}]) {
+    api.response = () => Response.json(payload);
+    assert.equal((await send(check)).ok, false);
+    assert.equal(data.exitZone.zone, 'Pacific/Auckland');
+    assert.equal(data.exitZone.checked, checked);
+    assert.equal(data.exitZone.failed, true);
+  }
+});
+
+test('only configured groups may start or continue an exit lookup', async () => {
+  const {data, calls, send, events} = setup();
+  const group = 'g_' + 'a'.repeat(32);
+  const custom = {...configure, settings:{...settings, group}};
+  assert.ok((await send(custom)).error);
+  assert.equal(calls.length, 0);
+  data.config = MoeRules.defaults();
+  data.config.groups[group] = {...data.config.groups.personal, name:'第三组'};
+  assert.ok((await send(custom)).ok);
+  assert.equal(MoeExitZone.effective(data.config, data.exitZone).group, group);
+  delete data.config.groups[group];
+  assert.equal(MoeExitZone.effective(data.config, data.exitZone), null);
+  await events.startup();
+  assert.equal((await send(check)).ok, false);
+  assert.equal(calls.length, 1);
 });

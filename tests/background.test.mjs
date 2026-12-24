@@ -636,3 +636,31 @@ for (const firefox of [false, true]) {
     assert.equal(api.registered.get('moe-default').js.join(), original);
   });
 }
+
+for (const firefox of [false, true]) {
+  test((firefox ? 'Firefox' : 'Chrome') + ' custom groups work for manual, list and default scopes', async () => {
+    const {api, send, restart, tab} = setup(firefox);
+    const work = 'g_' + 'a'.repeat(32), video = 'g_' + 'b'.repeat(32);
+    api.config.groups[work] = {...api.config.groups.personal, name:'工作', cpu:'4', canvas:'group'};
+    api.config.groups[video] = {...api.config.groups.personal, name:'视频', cpu:'8', canvas:'group'};
+    api.config.rules[0].group = work;
+    api.domainLists = [{name:'test.list', group:video, text:'+.listed.test'}];
+    api.fallback = work;
+    api.fallbackRotation = {days:7, start:1234567890};
+    const status = () => send('status', {tabId:1});
+    assert.equal((await status()).protection, 'normal');
+    assert.ok(api.registered.get('moe-0').js.includes('profiles/cpu-4.js'));
+    const manual = api.registered.get('moe-0').js.join();
+    tab.url = 'https://listed.test/';
+    assert.equal((await status()).list.group, video);
+    const list = [...api.registered.values()].find(s => s.id.startsWith('moe-list-'));
+    assert.ok(list.js.includes('profiles/cpu-8.js'));
+    tab.url = 'https://unlisted.test/';
+    api.config.groups[work].name = '改名';
+    api.storage.onChanged.fire({config:{}}, 'local');
+    assert.equal((await status()).fallback, work);
+    restart();
+    assert.equal((await status()).rotationDays, 7);
+    assert.equal(api.registered.get('moe-0').js.join(), manual);
+  });
+}

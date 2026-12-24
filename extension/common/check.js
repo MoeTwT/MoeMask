@@ -84,7 +84,7 @@ globalThis.MoeCheck = (() => {
     const saved = await api.storage.local.get('config');
     const config = MoeRules.validate(saved.config ?? MoeRules.defaults());
     const fallback = state.list?.host === host ? {host, match: 'list', group: state.list.group} :
-      MoeRules.fallback(state.fallback);
+      MoeRules.fallback(state.fallback, config.groups);
     const profile = MoeRules.resolve(config, host, fallback);
     if (state.exitTimezone) profile.timezone = state.exitTimezone;
     const identity = MoeRules.identity(profile.ua, profile.os, browserUA);

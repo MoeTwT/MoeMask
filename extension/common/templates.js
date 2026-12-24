@@ -76,6 +76,11 @@ globalThis.MoeTemplates = (() => {
     controls.get(id)?.();
   }
 
+  function uninstall(id) {
+    pending.delete(id);
+    controls.delete(id);
+  }
+
   function confirmSave() {
     if (!pending.size) return true;
     const labels = [...pending].map(([id, key]) => MoeUI.$(id + 'Name').value + ' · ' + names[key]);
@@ -83,5 +88,5 @@ globalThis.MoeTemplates = (() => {
       '\n保存将采用表单当前值，影响所有继承这些设置的站点和规则集。确认保存分组吗？');
   }
 
-  return Object.freeze({presets, install, reset, confirmSave});
+  return Object.freeze({presets, install, uninstall, reset, confirmSave});
 })();

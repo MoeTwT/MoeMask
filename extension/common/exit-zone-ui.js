@@ -19,21 +19,26 @@
 
   async function render() {
     const [config, {exitZone}] = await Promise.all([read(), api.storage.local.get('exitZone')]);
-    active = MoeExitZone.selection(exitZone);
+    active = MoeExitZone.selection(exitZone, config.groups);
     const selected = dirty ? group.value : active?.group ?? '';
     group.replaceChildren(new Option('关闭 · 使用各组原设置', ''),
-      ...['personal', 'reading'].map(id => new Option(config.groups[id].name, id)));
-    group.value = selected;
-    if (!dirty) address.value = active?.url ?? MoeExitZone.standard;
+      ...Object.keys(config.groups).map(id => new Option(config.groups[id].name, id)));
+    group.value = MoeRules.isGroup(selected, config.groups) ? selected : '';
+    if (!dirty) address.value = active?.urls.join('\n') ?? MoeExitZone.standard;
     const current = MoeExitZone.effective(config, exitZone);
     state.textContent = current ? config.groups[current.group].name + ' · ' + current.value : '已关闭';
     if (current) {
       const last = exitZone.checked ? '上次成功检测于 ' + new Date(exitZone.checked).toLocaleString() : '尚未成功检测，暂用备用时区';
-      $('zoneLast').textContent = (exitZone.failed ? '检测失败，保留 ' + current.value + '。' : '') + last + '。';
+      const blocked = active.urls.filter((_, i) => exitZone.cooldowns?.[i] > Date.now()).length;
+      const source = active.urls.includes(exitZone.lastSource) ? '上次请求 · ' + new URL(exitZone.lastSource).hostname + '。' : '';
+      $('zoneLast').classList.toggle('warning', Boolean(exitZone.failed));
+      $('zoneLast').textContent = (exitZone.failed ? '检测未成功，当前值可能已过期。' : '') + last + '。' + source +
+        (blocked ? blocked + ' 个服务暂时限流或不可用。' : '');
     }
     $('zoneLast').hidden = !current;
-    for (const id of ['personal', 'reading']) {
+    for (const id of Object.keys(config.groups)) {
       const note = $(id + 'ZoneNote');
+      if (!note) continue;
       note.hidden = current?.group !== id;
       if (!note.hidden) note.textContent = '跟随出口 · ' + current.value + '。上方选择用作备用时区。';
     }
@@ -48,12 +53,12 @@
     try {
       let settings = null;
       if (!checkOnly && group.value) {
-        let target;
-        try { target = MoeExitZone.endpoint(address.value.trim()); }
-        catch { throw Error('请使用 HTTPS 地址，不含账号、端口、查询参数或片段。'); }
+        const urls = address.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const target = MoeExitZone.selection({group:group.value, urls});
+        if (!target) throw Error('请填写 1 到 4 个不同主机的 HTTPS 地址，每行一个，不含账号、端口、查询参数或片段。');
         if (!MoeAccess.confirmGrant(target.origins) ||
             !await api.permissions.request({origins: target.origins})) throw Error('未授权检测服务，设置未更改。');
-        settings = {group: group.value, url: target.url};
+        settings = {group: target.group, urls: target.urls};
       }
       const result = await api.runtime.sendMessage(checkOnly ? {type:'checkExitZone'} : {type:'setExitZone', settings});
       dirty = false;

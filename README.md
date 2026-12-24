@@ -1,258 +1,293 @@
 # <img src="extension/common/icons/48.png" width="36" alt=""> MoeMask
 
-为网站或分组固定浏览器标识、操作系统、屏幕、时区、硬件参数、字体和请求语言。可按网站或分组固定 Canvas、WebGL 和离线音频的部分读数，在本地检测网站能看到的结果。配置保存在本机，WebRTC 由浏览器配置文件统一管理。
+[简体中文](README.zh-CN.md) · English · [Русский](README.ru.md) · [فارسی](README.fa.md)
 
-**桌面测试版** · Chrome 120+ / Firefox 140+ · 无需账号，无遥测。支持手动加载域名规则集和可选的第三方跟踪拦截。
+MoeMask is a privacy extension for Chrome and Firefox. Set browser and OS identifiers, screen size, time zone, hardware details, fonts and language per site or group. Stabilize selected Canvas, WebGL and offline audio readings and check what a page can see.
 
-## 安装
+**Desktop beta** · Chrome 120+ and Firefox 140+ · No account or telemetry. Settings stay on your device. Domain lists, third-party tracker blocking and network-based time zone checks are optional.
 
-同一版本先发布 Chrome ZIP、签名 CRX 和校验文件，随后开始 Firefox 构建与 Mozilla 非公开签名。完成后会在同一 Release 补传 Firefox ZIP、签名 XPI 和更新过的 `SHA256SUMS`。
+[Quick start](#quick-start) · [Custom groups](#custom-groups) · [Time zone lookup](#match-the-time-zone-to-your-network-exit) · [Chrome cold starts](#chrome-cold-starts) · [Domain lists](#domain-lists) · [Privacy and permissions](#privacy-and-permissions)
 
-Firefox 可直接安装签名 XPI，Chrome 可使用解压后的 ZIP。可从 [最新版本](https://github.com/MoeTwT/MoeMask/releases/latest) 或成功的 [Actions](https://github.com/MoeTwT/MoeMask/actions) 运行中获取，也可在仓库根目录执行 `python3 scripts/package.py` 生成到 `dist/`（需要 Python 3.12 和 Node.js 24）。若下载的是 Actions 产物，先解压外层压缩包。
+## Installation
 
-- **Chrome** 解压 `MoeMask-chrome-<版本>.zip` 到一个保留的位置，打开 `chrome://extensions`，启用「开发者模式」，点击「加载已解压的扩展程序」，选中直接包含 `manifest.json` 的文件夹。另提供项目密钥签名的 CRX，能否直接安装取决于平台与浏览器策略。
-- **Firefox** 下载由 Mozilla 非公开签名的 `MoeMask-firefox-<版本>.xpi`，在附加组件管理器的齿轮菜单选择「从文件安装附加组件」。开发测试可打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择 `MoeMask-firefox-<版本>.zip`，也可以选择解压后的 `manifest.json`。**临时加载的 ZIP 在退出 Firefox 后需重新载入**，切换安装方式前建议导出设置。
+Get the [latest release](https://github.com/MoeTwT/MoeMask/releases/latest). The Chrome ZIP, signed CRX and `SHA256SUMS` appear first. Once Mozilla finishes signing the unlisted Firefox build, the same release gets a Firefox ZIP, signed XPI and updated checksums.
 
-### 自动更新
+- **Chrome** — Extract `MoeMask-chrome-<version>.zip` to a folder you plan to keep. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked** and choose the folder containing `manifest.json`. The project also signs a CRX. Your platform and browser policies determine whether you can install it directly.
+- **Firefox** — Download `MoeMask-firefox-<version>.xpi`. In `about:addons`, open the gear menu and choose **Install Add-on From File**. For development, open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on** and choose the Firefox ZIP or its extracted `manifest.json`. **Temporary installations disappear when Firefox exits.** Export your settings before switching installation methods.
 
-**从 v0.2.6 开始支持浏览器原生更新。** v0.2.5 和更早的安装包没有更新地址，请先导出配置，再手动安装一次支持自动更新的签名包。尽量保留原来的安装方式和扩展 ID，不要先卸载。更新后在弹窗左上角核对版本，重新加载已打开的网站。
+You can also download build artifacts from successful [Actions runs](https://github.com/MoeTwT/MoeMask/actions). Extract the outer archive first. To build locally, run `python3 scripts/package.py` from the repository root with Python 3.12 and Node.js 24. The packages go into `dist/`.
 
-- **Firefox** 使用 [Releases](https://github.com/MoeTwT/MoeMask/releases) 里的 Mozilla 签名 XPI 正式安装。在 `about:addons` 打开 MoeMask 的详情，允许自动更新。Firefox 会定期检查已签名版本。临时加载的 ZIP 需要手动替换。
-- **Chrome / Chromium** 在支持自托管扩展更新的环境中使用同一签名的 CRX。Linux 上可将新版 CRX 拖入 `chrome://extensions` 确认安装。以后由浏览器定期检查，也可在开发者模式下点击「更新」。Windows、macOS 上的 Chrome 通常需要商店分发或管理员策略，部分 Chromium 发行版也会禁用更新服务。
-- **新版提醒** 在「关于 → 版本更新」开启。适用于禁用扩展更新的 Chromium 发行版（如部分 ungoogled-chromium 构建）和解压版。开启后，打开工具栏弹窗时会向 GitHub 检查新版，每 24 小时最多一次。弹窗会显示新版安装包链接。安装仍须遵守浏览器限制，可能需要确认。提醒默认关闭，独立于浏览器原生更新。
-- **手动检查** 打开「关于 → 检查更新」可查看当前浏览器已发布的签名版本和新版下载链接。Chrome 签名版发现新版时也会请求浏览器检查更新。策略、检查间隔、网络或仍打开的扩展页面可能延迟生效。Firefox 的更新进度由附加组件管理器管理。
-- **Chrome 解压版** 浏览器无法替你覆盖本地目录。下载新版 ZIP，把内容替换到原目录，确认根目录包含新版 `manifest.json`，再点击扩展卡片上的重新加载按钮。改用 CRX 可能产生不同 ID，请先备份设置。
+### Automatic updates
 
-浏览器读取 GitHub 上的 [Chrome XML](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/chrome.xml) 或 [Firefox JSON](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json)，然后从 GitHub Releases 下载签名安装包。两份清单独立发布，Firefox 签名期间继续提供上一份可用版本。GitHub 能看到连接来源，浏览器可能附上扩展 ID、版本及平台等信息。MoeMask 不发送分组、站点列表或检测结果。打开关于页不会主动查询。手动检查和新版提醒都不携带 Cookie。
+Browser-managed updates are available from v0.2.6. Earlier packages lack an update URL. Export your configuration, then manually install a signed package that supports updates. Keep the same installation method and extension ID where possible. Avoid uninstalling first. Check the version in the toolbar popup and reload open sites after updating.
 
-## 两分钟上手
+- **Firefox** — Install the Mozilla-signed XPI from [Releases](https://github.com/MoeTwT/MoeMask/releases) and allow automatic updates in MoeMask's details in `about:addons`. Firefox checks for signed updates periodically. Replace temporary ZIPs manually.
+- **Chrome and Chromium** — Use the CRX signed with the same key in environments that allow self-hosted updates. On supported Linux installations, drag the new CRX onto `chrome://extensions` and confirm. The browser checks periodically. You can also click **Update** in Developer mode. Chrome on Windows and macOS usually requires store distribution or administrator policy. Some Chromium builds disable the updater.
+- **Unpacked Chrome installations** — Replace the files in the original directory with the contents of the new ZIP. Check that the new `manifest.json` is at the root, then click **Reload** on the extension card. Switching to a CRX may change the extension ID. Back up your settings first.
+- **Optional reminders** — Enable version reminders under **About → Updates**. Opening the popup then checks GitHub at most once every 24 hours and offers a download link. This helps with unpacked installations and Chromium builds without an updater. Reminders are off by default and independent of browser updates. Installation may still require confirmation.
+- **Manual checks** — **About → Check for updates** shows the latest signed package for your browser. Signed Chrome builds also ask the browser to check when a newer release exists. Browser policy, network conditions, update intervals and open extension pages can delay installation. Firefox handles updates in its Add-ons Manager.
 
-1. 打开普通网页，点击工具栏里的猫耳面具。选择「日常」或「阅读」，按浏览器提示授予当前主机访问权限。未匹配的网站使用下方「默认保护」选项。全局 WebRTC 和第三方拦截设置仍适用。
-2. 打开设置，展开分组的「指纹偏好」，选择需要固定的参数，保存分组。在站点规则中可以逐项选择「跟随分组」、单独的值或原生值。例如把「阅读」设为 8 线程，再单独为一个网站选择 4 线程。**保存、改组、撤销授权或恢复原生后，请刷新已打开的网页。**
-3. 展开「防止指纹读取」，点击「按网站固定」或「按分组固定」开启三项媒体保护。需要禁用这些接口时，再使用「一键严格保护」。保存后刷新网站，从弹窗查看当前规则。若某个站点无法登录或播放视频，可单独为它恢复所需功能。
-4. 在站点规则中选择「此域名及所有子域」，例如 `example.org` 将覆盖自身、`www.example.org` 和 `a.b.example.org`。旧的「仅此主机」和「仅子域」范围不变。可额外将 `login.example.org` 精确设为「原生」。手动通配规则不接受公共后缀或共享托管根域。
-5. 在 WebRTC 区域可限制非代理 UDP，Firefox 另可关闭网页对等连接。改变设置可能影响会议或通话，选择「浏览器管理」可撤销扩展的设置。该选项作用于整个浏览器配置文件。
+The browser reads the [Chrome XML](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/chrome.xml) or [Firefox JSON](https://raw.githubusercontent.com/MoeTwT/MoeMask/updates/firefox.json) feed on GitHub and downloads signed packages from GitHub Releases. Each feed updates independently, so Firefox users can still install the previous release while signing is pending. GitHub sees the connection's source IP. The browser may include your extension ID, version and platform. MoeMask sends no groups, site lists or test results. Opening **About** alone triggers no check. Manual checks and reminders omit cookies.
 
-可以导入[示例配置](docs/example-v1.json)试用。导入会覆盖现有分组和规则，建议先导出备份。导入不会自动授予权限。授权单独管理，删除规则后仍可在设置中撤回。
+## Quick start
 
-## 跟随出口时区
+Chinese labels for key controls appear in parentheses.
 
-从 v0.6.2 起，Chrome 和 Firefox 均可让一个分组按网络出口调整显示时区。默认关闭，导入配置不会开启联网检测。
+1. Open a regular web page and click the mask in the toolbar. Choose **Daily** (日常) or **Reading** (阅读), then grant access to the current host. For sensitive sites, configure and authorize rules in Settings **before** visiting. Requests already sent cannot be recalled.
+2. Open **Settings → Group preferences** (分组偏好). Expand **Fingerprint preferences** (指纹偏好), choose the values you want and save. A site can inherit each group setting, override it or use the browser's native value. For example, a group can report eight logical processors while one site reports four.
+3. Under **Fingerprint protection** (防止指纹读取), choose stable media readings per site or per group. The one-click strict option disables several APIs and can interfere with sign-in, video or editing. Restore individual features for sites that need them.
+4. In **Site rules** (站点规则), select **This domain and all subdomains** (此域名及所有子域) for `example.org` to include `www.example.org` and `a.b.example.org`. You can add an exact **Native** (原生) exception for `login.example.org`. Exact-host and subdomain-only rules keep their existing scopes. Wildcards cannot cover public suffixes or shared hosting roots.
+5. In **WebRTC**, you can restrict non-proxied UDP. Firefox also lets you disable peer connections. These settings apply to the entire browser profile and may affect calls. Choose **Browser managed** (浏览器管理) to release control.
 
-1. 在「分组偏好 → 指纹偏好」为第一组选择固定时区，例如上海。给第二组设置备用时区并保存。
-2. 在「跟随出口时区」选择第二组，确认检测地址与该组网站使用同一个网络出口，点击「保存并检测」。手动设定的单站时区（包括系统时区）优先于分组。选择跟随该组的域名规则集和默认保护也会生效。
-3. 更换出口后，在设置中点「立即检测」，也可在对应网站的弹窗中展开「指纹偏好」重新检测。等结果更新后刷新已打开的页面。关闭自动检测后恢复分组原设置，检测服务的主机权限可在网站权限中单独撤回。
+**Reload open pages after saving, switching groups, revoking permissions or restoring native values.** Check the popup to see which rule matched. To try the [sample configuration](docs/example-v1.json), export a backup first. Importing replaces groups and site rules. Site permissions stay separate, so imports cannot grant access and deleting a rule leaves any grants in place.
 
-启用后，扩展会在保存、启动、扩展更新、手动检测时以及约每 5 分钟请求一次检测服务。默认服务为 `https://ipapi.co/timezone/`。服务可看到连接 IP 和请求头，扩展不附带 Cookie、访问网址或规则，也不保存 IP。可换成可信的 HTTPS 地址，使用默认端口，不含凭证、查询参数或片段。服务应直接返回单个纯文本 IANA 时区名，例如 `Asia/Tokyo`，不支持重定向。设置和检测缓存只保存在本机，关闭时清除。
+### Custom groups
 
-**检测到的是访问检测服务时的出口。** 分流、多出口或定位数据库误差可能导致结果与目标网站不一致。扩展不会读取代理配置或切换线路。启动时先用上次成功的时区，检测失败时继续沿用。首次尚无结果时使用分组固定值，未指定时使用 UTC。时区变化只影响之后加载的文档，不会强制重载已打开的网页。浏览器休眠时检测可能延后。
+From v0.6.4, choose **New group** (新建分组), name it, configure its preferences and click **Save groups** (保存分组). You can have **32 groups in total**, including the two built-in groups. Both built-ins can be renamed. Saved groups appear in the toolbar popup, site rules, domain lists, default protection and time zone settings.
 
-## 默认保护
+To delete a custom group, first reassign any site rules, domain lists, default protection or time zone checks that use it. Then delete the group and save. **Undo changes** (撤销修改) discards unsaved group edits. Importing a backup cannot remove a group still used by separately stored settings. Renaming a group preserves its identity and stable media adjustments.
 
-从 v0.6.0 起，在「设置 → 默认保护」选择未匹配网站的处理方式。首次安装和升级都保持原生，即使此前已经授予所有网站权限。想先减少媒体指纹采集，可以选择「按网站固定媒体指纹」，保存后刷新已打开的网页。
+## Match the time zone to your network exit
 
-| 选择 | 未匹配网站使用的偏好 |
+Chrome and Firefox can use a time zone lookup service for **one group**. This is off by default. Importing a configuration does not enable network checks.
+
+1. Give the group a fixed time zone to use as a fallback and save it. Other groups keep their own settings.
+2. Under **Follow exit time zone** (跟随出口时区), choose that group and enter one to four trusted HTTPS endpoints on different hosts, one per line. New installations have no prefilled provider. Upgrading keeps your existing address. Click **Save and check** (保存并检测) and grant access to the selected hosts.
+3. After changing networks, use **Check now** (立即检测) or check again from the site's fingerprint preferences in the popup. Reload existing pages after the result changes. Explicit site settings, including the system time zone, take priority. Lists and default protection that inherit the group also inherit its time zone.
+4. Disable automatic checks to restore the group's saved time zone and clear the local check settings and cache. You can revoke the endpoint permissions separately.
+
+### Host your own lookup service
+
+[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/MoeTwT/MoeMask/tree/main/worker) · [Worker setup and privacy notes](worker/README.md)
+
+Deploy the bundled Worker in your own Cloudflare account. Check that the root URL returns a single time zone, then paste that URL into the lookup field. One endpoint is enough. Cloudflare sees the connecting IP. The Worker returns only the time zone, calls no external lookup API and writes no application logs. The URL is public and your hosting plan’s limits and fees apply.
+
+Endpoints must use the default HTTPS port and have no credentials, query string or fragment. Redirects are rejected. Return an IANA time zone name as plain text, such as `Asia/Tokyo`, or a JSON object such as `{"timezone":"Asia/Tokyo"}`. Supported fields include `timezone`, `time_zone` and `location.timezone`, with an optional nested `id` or `name`. The response limit is 16 KiB.
+
+MoeMask checks on save, on request and roughly every 30 minutes. Startup and extension updates skip recent checks. Each check contacts **at most one** authorized host, rotating through the available sources. HTTP 429 or 503 pauses that source for at least 30 minutes and honors longer `Retry-After` values. Sleep can delay checks. Each provider you use can see the connection IP and request headers. MoeMask omits cookies, browsing URLs and rules, and does not store the IP.
+
+**The result reflects the route to the lookup service.** Make sure the service uses the same network exit as the sites in the group. Different routes, multiple exits and inaccurate location databases can produce inconsistent results. MoeMask does not read proxy settings or switch routes. It starts with the last successful result and keeps it if a check fails. Check the timestamp before relying on a cached result. Until the first success, it uses the group's fixed zone or UTC if unset.
+
+## Default protection
+
+**Settings → Default protection** (默认保护) controls sites without a matching rule. It starts in native mode, even if you previously granted access to all sites.
+
+| Mode | Behavior on unmatched sites |
 | --- | --- |
-| 保持原生 | 不应用默认站点偏好。已有站点规则、WebRTC 和第三方拦截仍按各自设置生效 |
-| 跟随分组 | 使用所选分组的全部偏好，包括之后修改的值。开启跨组提醒时按该组判断 |
-| 按网站固定媒体指纹 | 按实际主机名固定 Canvas、WebGL 和音频的部分读数。保留浏览器原有 UA、系统、语言等值 |
-| 严格保护 | 在按网站固定媒体指纹的基础上限制设备提示、阻止新建线程和加载框架、仅允许同源连接。可能影响登录、支付和视频 |
+| Native | Leaves site preferences unchanged. Global WebRTC and tracker settings still apply. |
+| Follow a group | Inherits all current and future preferences from that group, including its identity for cross-group warnings. |
+| Stable media per site | Adjusts selected Canvas, WebGL and audio readings per hostname. Keeps native browser, OS and language values. |
+| Strict | Adds Client Hints restrictions, blocks new workers and frames, and restricts connections to the same origin. This can disrupt sign-in, payments and video. |
 
-### 默认保护的媒体指纹轮换
+The order is **manual rules → domain lists → default protection**. An explicit native rule excludes a site from default protection. The popup and local fingerprint check show the source of a match. Standalone media and strict modes have no group identity. Frames and resources match their own destinations, so an external CDN may still get default protection when the main site has a native exception.
 
-从 v0.6.3 起，可以在「设置 → 默认保护 → 媒体指纹轮换」选择**每 24 小时、每 3 天或每 7 天**。默认不轮换。可选择「按网站固定媒体指纹」「严格保护」，也可以跟随已将至少一项媒体指纹设为固定的分组。
+Enabling default protection requires access to all HTTP and HTTPS sites. Granting it may also activate other features awaiting those permissions. Revoking all-site access pauses default protection until access returns. To turn it off permanently, choose **Native**, save and review unused permissions. The choice stays local and outside configuration backups. If it follows a group, importing new preferences for that group will change the result.
 
-- 只轮换未命中手动规则或域名规则集的网站。Canvas、WebGL 和音频各自沿用按网站或分组固定的范围。保持原生、禁用的项目和 UA、系统、时区等其他偏好不变。轮换不会清除 Cookie 或隔离登录身份。
-- 启用或更改周期后立即使用新的读数，按保存时刻起算，每天按 24 小时计算。重新应用相同设置不会重置计时。关闭轮换后恢复原有固定值。
-- 新文档加载时用本机时间确定周期，浏览器关闭期间也计时，无需联网或定期重注册。已打开的页面保持加载时的读数，刷新后进入当前周期。修改系统时间可能影响周期，切换显示时区不会。轮换设置仅保存在本机，不随配置导出。
+Browser-internal and restricted pages may be exempt. Hosts such as IPv6 literals that cannot be entered as site rules may still match browser-wide rules.
 
-匹配顺序为**手动规则 → 域名规则集 → 默认保护**。手动「原生」会明确排除默认保护。弹窗和检测中心可核对命中来源。媒体和严格两种独立选项不加入任何分组。嵌入页面与资源按各自的目标域名匹配。例如主站设为原生，外部 CDN 仍可能使用默认保护。
+### Rotate default media fingerprints
 
-开启需要授予全部 HTTP 和 HTTPS 网站访问权限，同时可能恢复依赖这些权限的其他功能。撤回全站授权后默认保护暂停，重新授权后恢复。要永久关闭请选择「保持原生」并保存，可在网站权限中收回多余授权。此选项单独保存在本机，不随配置导入导出。若选择了跟随分组，导入配置会改变该组的具体偏好。
+From v0.6.3, **Default protection → Media fingerprint rotation** (媒体指纹轮换) offers **24 hours, 3 days or 7 days**. Rotation is off by default. Choose stable media per site, strict mode or a group with at least one stable media setting.
 
-Chrome 完全退出后，如果启动时直接恢复网页，首个请求或页面脚本可能早于扩展保护生效。在本机映射的 `.test` 地址上曾复现原生 UA 和媒体读数。对首访敏感时，建议先打开空白页，等扩展确认就绪再访问目标站点。
+- Only unmatched sites rotate. Canvas, WebGL and audio keep their per-site or per-group scope. Explicit rules and lists keep their existing readings. Native and disabled APIs, UA, OS and time zone settings stay unchanged.
+- Enabling rotation or changing the interval produces new readings immediately for newly loaded documents. The clock starts when you save. Saving the same settings again preserves the schedule. Disabling rotation restores the original stable adjustments.
+- A day is 24 hours. Closed-browser time counts. Open pages keep their readings until reloaded. Each document computes its interval locally, without a network check or periodic script registration. Changing the system clock can affect rotation. Changing the displayed time zone cannot. The schedule stays out of exports.
 
-浏览器内部页和受限页不保证生效。IPv6 字面地址等无法在界面添加为站点规则的主机也可能命中浏览器的全站规则。开启保护不能隐藏账号、IP 或所有硬件特征。
+Rotation leaves cookies and signed-in sessions intact.
 
-## 身份隔离与跳转提醒
+### Chrome cold starts
 
-从 v0.5.0 起，在「设置 → 身份隔离与跳转提醒」启用跨组提醒，按需加选未归组目标。默认关闭。已经授权并分组的 HTTP(S) 顶层页面加载完成后，扩展会在鼠标经过、按下或键盘聚焦外部链接时，在本机根据目标主机名核对分组。仅向扩展后台传递目标主机名，结果暂存于当前文档，最多 64 项。点击时若尚未核对，也会询问。取消可停止这次普通链接点击，确认后仍由浏览器处理原链接。
+Chrome can send a request or run an early page script before extension rules take effect, **even on ordinary HTTPS sites**. This can expose native headers or fingerprint values when restoring tabs, opening external links or starting Chrome directly on a site.
 
-提醒无法覆盖脚本跳转、地址栏、表单提交、预取、重定向、右键菜单、嵌入页面或页面加载完成前的点击。网站可能干预，浏览器也可能抑制确认窗口。调整设置后请刷新已打开的页面，不要把提醒当作网络隔离。
+For sensitive first visits, copy the MoeMask startup page URL ending in `startup.html` under **Settings → Chrome startup page** (Chrome 启动页). Under **Chrome Settings → On startup → Open a specific page or set of pages**, make it the **only** startup page. Start Chrome, wait for MoeMask to verify the configured protection and enter a full HTTP or HTTPS URL in the form. MoeMask rechecks before opening it. If verification fails, review permissions and rules, then retry.
 
-- **Chrome 和 Firefox** 可分别为工作和个人身份建立独立浏览器配置文件，分开登录和同步。Chrome 可通过头像菜单添加，Firefox 在地址栏打开 `about:profiles`。配置文件仍可能共用 IP 和硬件特征。
-- **Firefox 容器** 在当前窗口打开一个目标容器标签页，回到普通网页，点击扩展弹窗中的「在 Firefox 容器中打开」。授权后按标签位置和容器编号选择。只会在新标签页打开同一来源的首页，保留端口，丢弃用户名、密码、路径、查询和片段。不会关闭原页面或清除旧会话。仅支持本窗口已有的其他容器，隐私窗口不可用。目标容器可能已有登录状态，扩展规则和网络出口仍可共用。
+This check applies only to navigation through that page. It cannot delay other tabs or external links. Only authorized destinations covered by your rules receive their configured protection. MoeMask does not save the address you enter.
 
-### 分组隐私模板
+## Separate identities and warn before switching groups
 
-在分组卡片展开「隐私模板」，预览后选择填入，核对表单并保存分组。模板会替换该组「防止指纹读取」字段，影响继承这些字段的站点。单站覆盖、UA、硬件、语言和字体保留。全局 WebRTC、第三方拦截和跨组提醒需要独立设置，应用模板不会申请额外权限。
+**Groups share cookies, login sessions, local storage and network access.** For separate work and personal identities, create separate browser profiles with separate sign-ins and sync settings. Use the profile menu in Chrome or `about:profiles` in Firefox. Different profiles can still share an IP address and hardware characteristics.
 
-| 模板 | 分组偏好 | 使用影响 |
+**Firefox containers** can separate some site data. Open a tab in the target container in the current window, return to a regular web page and select **Open in Firefox container** in the popup. After granting permission, choose by tab position and container number. MoeMask opens the current origin's home page in a new tab. It keeps the port and drops credentials, paths, queries and fragments. The original tab and session stay open. Only other containers already open in the same window are available. Private windows are excluded. The target container may already have a signed-in session. Extension rules and network routes can be shared.
+
+Under **Settings → Identity separation and link warnings** (身份隔离与跳转提醒), enable warnings for cross-group links and optionally for ungrouped or partially authorized destinations. Both are off by default. After an authorized, grouped top-level HTTP(S) page loads, hovering over, pressing or focusing an external link triggers a local check. Only the destination hostname goes to the extension's background process. The current document caches up to 64 results. You may also see a prompt if the check is still pending when you click. Cancel stops that ordinary click. Confirm lets the browser handle the original link.
+
+Warnings cannot cover script navigation, address-bar entries, forms, prefetches, redirects, context menus, frames or early clicks. Sites can interfere, and browsers may suppress prompts. Reload after changing settings. Use separate profiles when you need to keep sessions apart.
+
+### Group privacy templates
+
+Expand **Privacy templates** (隐私模板), preview a template, apply it to the form, review the settings and save the group. A template replaces the group's fingerprint protection fields. Sites that inherit those fields will change. Site overrides, UA, hardware, language and font preferences remain intact. Global WebRTC, tracker blocking and link warnings have separate controls. Applying a template requests no additional permissions.
+
+| Template | Group preferences | Compatibility |
 | --- | --- | --- |
-| 标准 | Canvas、WebGL、音频按网站固定，设备提示随指纹偏好联动 | 允许新线程，保留网页的资源策略 |
-| 增强 | 在标准基础上限制设备提示，只允许同源框架 | 可能影响第三方登录、验证码或视频 |
-| 严格 | 限制设备提示和新建线程，禁止框架，连接限同源，三项媒体仍按网站固定 | 可能影响编辑、支付与通信。已运行线程、跨域图片和脚本仍可能工作 |
+| Standard | Stable Canvas, WebGL and audio readings per site. Client Hints follow fingerprint preferences. | Allows workers and keeps the site's resource policy. |
+| Enhanced | Adds Client Hints restrictions and allows only same-origin frames. | May disrupt third-party sign-in, verification challenges and video. |
+| Strict | Keeps stable media per site, restricts Client Hints and new workers, blocks frames and limits connections to the same origin. | May affect editing, payments and calls. Existing workers, cross-origin images and scripts may still work. |
 
-## 保护状态与恢复
+## Protection status and recovery
 
-从 v0.3.0 起，工具栏角标汇总当前配置文件的规则状态。**OK** 表示启用的规则已就绪，**!** 表示部分保护需要检查，**×** 表示站点偏好加载失败。没有启用保护时角标留空。打开弹窗可查看当前站点的匹配结果及 WebRTC 的实际设置和控制方。角标无法证明单个页面已刷新或请求头已到达服务器。
+The toolbar badge summarizes rule status across the browser profile. **OK** means the enabled rules are ready, **!** means some protection needs attention, and **×** means site preferences failed to load. A blank badge indicates no protection is active. The popup shows the current site's match, the actual WebRTC settings and what controls them. The badge cannot confirm that a particular page reloaded or which headers reached a server.
 
-后台更新时核对浏览器保存的请求规则和页面脚本。更新失败会尝试恢复仍获授权且仍在配置范围内的旧偏好。删除、改成原生或撤权的规则不会被主动恢复。大列表仅保存校验信息，已替换的内容可能无法恢复。两个浏览器接口分别更新，切换期间可能短暂不一致。若看到警告，请检查授权与规则数量，调整后重新保存并刷新网站。
+MoeMask checks the browser's stored request rules and page scripts after updates. On failure it tries to restore previously verified preferences that still have permission and remain in scope. It skips removed rules, native exceptions and revoked sites. Recovery records keep checksums for large lists, so replaced contents may be unavailable. Request rules and scripts update through separate APIs and can briefly disagree. If a warning appears, review grants and rule counts, save again and reload the site.
 
-## 第三方跟踪拦截
+## Third-party tracker blocking
 
-打开「设置 → 第三方跟踪拦截」查看内置名单，点击「开启拦截」按提示授权。此功能默认关闭。需要所有 HTTP 和 HTTPS 网站权限，可能同时激活以前缺少授权的规则。关闭拦截后可到「管理已授予的网站权限」检查和撤回授权。
+Under **Settings → Third-party tracker blocking** (第三方跟踪拦截), review the bundled list and enable blocking. This is off by default. It needs access to all HTTP and HTTPS sites, which can activate other rules awaiting access. After disabling blocking, review retained permissions in Settings.
 
-- 浏览器按第三方关系及请求目标匹配名单，在请求发出前拦截匹配的子资源和嵌入页面。直接打开目标网站、同站请求、第一方转发及未列出的域名仍可能传递信息。浏览器限制页面和后台请求也可能不在覆盖范围内。
-- 「第三方脚本、嵌入页面与例外」每行填写一个域名，覆盖其子域。两栏各最多 500 个，编辑后点击「保存拦截设置」。例如将 `metrics.example.org` 设为额外拦截目标，`shop.example.net` 设为发起网站例外。后者及其子域直接发起的请求将跳过本项拦截。嵌入页发起的请求按嵌入页来源判定。
-- 此功能全局生效，站点设为「原生」仍受拦截。例外不会取消其他隐私偏好、浏览器限制或网站的内容安全策略。登录、验证、支付或视频异常时，先关闭拦截并刷新以定位原因，再考虑最小范围的例外。
-- 名单由浏览器在本地匹配，内置条目随扩展更新。MoeMask 不保存请求记录。自定义名单和例外不包含在普通配置导出中。
+- The browser blocks matching third-party subresources and frames before sending requests. Direct visits, same-site traffic, first-party forwarding, unlisted destinations, restricted pages and some background requests can still transmit information.
+- Enter one domain per line in **Extra targets** or **Initiator exceptions**. Each entry includes its subdomains. Each field accepts up to 500 entries. For example, block `metrics.example.org` or exempt requests initiated directly by `shop.example.net`. A frame can initiate its own requests. Save changes and reload.
+- Blocking applies across the profile, including sites set to Native. Exceptions affect only these blocking controls. Other privacy settings and the site's content security policy still apply. If sign-in, payments, challenges or video fail, disable blocking and reload to identify the cause before adding a narrow exception.
+- Matching happens locally. Bundled entries ship with extension updates. MoeMask keeps no request history. Custom targets and exceptions stay outside regular configuration exports.
 
-### 第三方资源控制与请求分析
+### Third-party resources and request analysis
 
-从 v0.4.0 起，可在第三方跟踪拦截中单独勾选「限制第三方脚本」或「限制第三方嵌入页面」，保存后刷新。默认均关闭，启用后覆盖名单外的第三方来源。浏览器按直接发起方与资源目标判断第三方关系，同站子域可能正常加载。网页内联脚本、已有后台脚本和已加载的资源不受这两个开关控制。
+You can restrict **third-party scripts** and **third-party frames** independently. Both controls are off by default. Enabling either extends blocking beyond the list. The browser compares the immediate initiator with the destination. Same-site subdomains may still load. These controls leave inline scripts, existing workers and already loaded resources alone.
 
-优先使用「配对例外」。例如在一行填写 `shop.example.org login.example.net`，允许前者发起的请求访问后者，含两端的子域。每行一对，最多 100 对。例外同时作用于名单拦截和额外的资源限制。嵌入页自行发起的请求可能需要另一组例外。只有需要放行发起站点的全部第三方请求时，才使用「发起网站例外」。
+Prefer **paired exceptions** (配对例外). Enter `shop.example.org login.example.net` on one line to allow requests from the first domain to the second, including subdomains on both ends. Add up to 100 pairs. Each pair applies to list blocking and both resource restrictions. A frame that sends its own requests may need another pair. Use a broad initiator exception only when you want to allow all third-party requests from that site.
 
-从工具栏弹窗打开「请求分析」，选择已获网站授权的标签页。点击「开始分析」并授予可选权限，切回目标网页手动刷新。结果仅按资源主机与类型计数，不保存 URL 路径、参数、请求头、正文或 Cookie。关闭分析页即清空。目标切换到其他来源、关闭、授权变化、满 2 分钟或达到 500 种组合时停止。可以在分析页底部单独撤回观察权限。缓存、拦截、未授权目标或后台请求可能不可见，结果不能用于证明某次请求已拦截或跟踪成功。
+For troubleshooting, open **Request analysis** (请求分析) in the popup, select an authorized tab and start analysis. Grant the optional permission, return to the target tab and reload it. MoeMask counts requests by resource host and type. It discards URL paths, query strings, headers, bodies and cookies. Closing the analysis page clears results. Analysis stops on an origin change, tab closure, permission change, two minutes of activity or 500 distinct combinations. You can revoke observation permission at the bottom of the analysis page. Cached, blocked, unauthorized or background requests may be missing. Counts cannot establish whether a specific tracker succeeded or a request was blocked.
 
-## 域名规则集
+## Domain lists
 
-网站的字体、视频和 API 可能来自独立域名。例如 `www.example.org` 的页面可以使用 `cdn.example.net` 的字体。要为它们应用相同偏好，可将两个域名加入同一份规则集。
+A site can load fonts, video and API responses from unrelated domains. A rule for `example.org` cannot cover fonts from `cdn.example.net`. Put both domains in a list to apply the same group preferences.
 
-1. 打开「设置 → 域名规则集 → 添加规则集」，选择目标分组。
-2. 默认从本地文件导入。也可选择「在线分类」，输入分类名，按需展开「查看下载地址」核对来源。
-3. 点击「加载预览」，搜索域名，核对跳过的条数、覆盖范围和权限。点击「授权并应用」，等待完成并刷新网页。需要更新时点击「查看 / 改组」重新加载预览。删除列表不会主动撤回网站权限。
+1. Go to **Settings → Domain lists → Add list** (域名规则集 → 添加规则集) and select a group.
+2. Choose a local file or select an online category, enter its name and review the download URL.
+3. Load the preview, search for domains and review skipped entries, coverage and permissions. Choose **Authorize and apply**, wait for completion and reload open pages. To update, open the saved list and load a fresh preview. Deleting a list leaves host permissions in place.
 
-规则集仅用于选择隐私偏好，不切换代理，不阻止第三方资源。授权范围内，UA 和请求语言按**目标域名**应用到导航及字体、图片、脚本、接口等资源请求。子框架导航仍受嵌入页面设置控制。浏览器还可能要求发起方权限。已缓存的文件不一定产生新请求，测试时可禁用缓存后重新加载，检查实际请求头。
+Domain lists select privacy preferences. They leave network routing and third-party blocking to separate controls. UA and request language follow the **destination domain** for authorized navigations and resources, including fonts, images, scripts and APIs. Frame settings also govern frame navigation. The browser may require access to the initiator. Cached files might never make a new request. To inspect headers, disable the browser cache and reload.
 
-- 手动规则优先。各层先匹配精确主机，再选最长域名后缀。规则集相同范围冲突时，最后应用的优先。弹窗会显示命中的规则集。缺少部分授权时整份列表暂停。
-- 支持域名文本 `.list`、简单的 YAML 域名列表、`DOMAIN` 和 `DOMAIN-SUFFIX`。普通主机只匹配自身，`+.example.org` 包括自身及所有子域。跳过不支持的条目。也支持 MoeMask 编译的 `.mmr` 域名包。不支持 IP 规则。
-- 手动下载会请求 `raw.githubusercontent.com` 网站权限，GitHub 可看到请求的分类与网络来源。扩展不自动更新列表。列表快照单独保存在本机，不包含在普通设置导出中。最多 24 份，合计 5 MB、20 万条。超过 80 条的单份列表需授权所有 HTTP 和 HTTPS 网站，新导入时默认跳过识别出的公共后缀与共享托管后缀。预览可逐项恢复，并检查跨组重叠和可能连带启用的规则。只加载你信任的列表。
-- 导入后，后台建立精确域名及后缀索引，网络请求由浏览器的声明式规则处理。自定义大型列表在 Chrome 中注册时仍可能需要数十秒。浏览器也会限制请求规则数量和正则表达式大小。若应用失败，请尝试更小的分类。
-- Chrome 在已获所有网站访问权限时，可加速与 `cn-domain.mmr`、`geolocation-no-cn.mmr` 高度重合的列表。每个索引分片需命中至少 90% 的域名树。扩展按顶级域预注册，在页面最早阶段用[本地公开词表](extension/chrome/fast/NOTICE.txt)二分查找。未命中的网站也可能运行检查，只有符合规则的域名才会应用对应分组。手动例外、未收录的新增域名和精确规则仍单独处理。词表不会自动启用任何分组。
-- Chrome 启用至少一份含 1,000 条或更多规则的列表时，启动期间需要页面脚本的 HTTP(S) 顶层 GET 导航可能先进入扩展等待页。扩展比对已保存的配置、规则集摘要、权限、浏览器实际注册结果，核验通过后继续访问。目标网址暂存于等待页地址的片段中，扩展不记录或上传该地址，恢复时不发送原来源网址，可能影响依赖来源校验的页面。浏览器会话就绪后不再绕行。此保护不覆盖扩展规则加载前的访问、子框架或 POST 请求，也不会重放表单提交。
+- **Priority.** Manual rules win. Within each layer, an exact host wins first, then the longest matching suffix. For identical list scopes the most recently applied list wins. The popup identifies the matching list. Missing permissions pause the entire affected list.
+- **Formats.** Import text `.list` files, simple YAML domain lists, `DOMAIN`, `DOMAIN-SUFFIX` or compiled MoeMask `.mmr` files. A bare host matches only itself. `+.example.org` includes the domain and all subdomains. Unsupported entries are skipped. IP rules are unsupported.
+- **Downloads and storage.** Manual downloads need permission for `raw.githubusercontent.com`. GitHub sees the requested category and source IP. Lists stay local, update manually and are excluded from regular exports. Store up to 24 lists totaling 5 MB and 200,000 entries. A list with more than 80 entries requires access to all HTTP and HTTPS sites. New imports skip recognized public and shared-hosting suffixes by default. The preview lets you restore them individually, check overlaps between groups and see which other rules the grant might activate. Use only sources you trust.
+- **Speed and browser limits.** MoeMask indexes exact hosts and suffixes locally. The browser handles declarative request rules. Large custom lists can take tens of seconds to register in Chrome. Browsers limit rule counts and regular expression sizes. Try a smaller category if registration fails.
+- **Chrome acceleration.** With access to all sites, Chrome can speed up lists that closely match `cn-domain.mmr` or `geolocation-no-cn.mmr`. Each eligible [bundled dictionary](extension/chrome/fast/NOTICE.txt) shard needs at least 90% coverage of its domain trees. MoeMask registers by top-level domain and uses a local binary search early in page loading. Other sites under that suffix may run the check. Only matching domains receive the group's settings. Manual exceptions, new domains and exact matches are handled separately. The dictionaries enable no groups on their own.
+- **Chrome startup with large lists.** When a list has at least 1,000 rules, top-level HTTP(S) GET navigations that need page scripts may pause on a local extension page during startup. MoeMask verifies saved settings, list digests, permissions and browser registrations before continuing. The destination stays in the local URL fragment. MoeMask neither records nor uploads it. Navigation resumes without the original referrer, which may affect sites that check it. Once the session is ready, navigation proceeds directly. This cannot protect requests made before extension rules load, frames or POST requests. Forms are never replayed.
 
-### 编译与复用
+### Compile and reuse lists
 
-使用 Release 中的独立规则包时，请先解压 `MoeMask-domains-日期.zip`，再按需导入其中的 `.mmr` 文件。建议先用单个服务的小列表验证效果。多个列表会有重叠，通常先应用大类，再应用特定服务。广告域名分类只能选择对应的隐私偏好，不会阻止请求。规则包是手动更新的快照，独立于插件版本。
+Extract `MoeMask-domains-<date>.zip` from Releases and import the `.mmr` files you need. Start with a small service list. For overlapping lists, apply broad categories first and specific services last. An advertising category only assigns preferences. Use tracker blocking to block requests. Domain snapshots update independently from the extension.
 
-加载预览后可直接点击「导出 .mmr」，无需先授权站点。已保存的规则集也有导出按钮。另一台设备可通过「本地文件」加载编译包，核对范围后再选择分组并授权。文件包含可还原的域名和匹配范围，请妥善保管。
+Choose **Export .mmr** from a preview without granting host permissions, or export a saved list. On another device, open the file, check its scope, select a group and grant access. The file contains recoverable domains and match scopes. Keep it private.
 
-应用规则集时自动编译并在本机保存。旧版文本列表仍可读取，下次成功保存规则集时一并转换。后台启动时校验并展开编译记录，跳过文本解析。浏览器仍需注册脚本和网络规则，编译不会提高浏览器的规则数量上限。
+MoeMask compiles and saves lists locally when applied. Legacy text lists still work and convert on the next successful save. At startup the extension validates and expands compiled records, skipping text parsing. Browser registration and quota limits still apply.
 
-也可使用 [离线编译工具](scripts/compile-list.mjs) 批量准备文件。需要 Node.js 24，无需安装依赖。以下两条示例分别从文本和 MRS v1 域名包生成不同的输出文件。
+The [offline compiler](scripts/compile-list.mjs) requires Node.js 24 with no additional packages. These examples convert text and MRS v1 domain files into separate outputs.
 
 ```sh
 node scripts/compile-list.mjs example.list example.mmr
 node scripts/compile-list.mjs example.mrs converted.mmr
 ```
 
-浏览器直接导入 `.mmr`。已有 `.mrs` 请先离线转换。转换工具拒绝 IP 规则集、单级通配符和无法等价表示的仅子域规则。请检查工具报告的跳过和重复条数。输出文件已存在时不会覆盖。
+Import `.mmr` directly in the browser. Convert `.mrs` offline first. The compiler rejects IP lists, single-level wildcards and subdomain-only rules it cannot represent faithfully. Check the reported skipped and duplicate counts. Existing output files are never overwritten.
 
-## 减少网站可采集的信息
+## Reduce what websites can collect
 
-- **先配置再访问**。第一次打开网站后才授权，已经发出的请求无法撤回。需要隔离登录状态时，用不同的浏览器配置文件分开账号、Cookie、站点数据和已注册的服务。分组只控制扩展偏好。
-- **检查平台提示**。从 v0.2.4 起，固定浏览器、系统、屏幕或内存会同时限制 Client Hints，包括已有规则。选择 macOS 后刷新网页，在开发者工具的网络面板查看新请求。已授权且命中规则的请求应看不到 `Sec-CH-UA-Platform` 和 `Sec-CH-UA`。用指纹检测检查目标网页时，`userAgentData` 应显示接口不可用。需要恢复时将相关偏好和独立的设备提示限制都重置。
-- **子页面按自己的网址匹配**。升级后默认保护已授权的匹配框架。可选「仅顶层页面」缩小页面脚本范围。对无需嵌入内容的网页可阻止框架加载。不信任的网站可限制新建 Worker。已有服务、未授权目标和特殊框架仍可能读取原生信息。
-- **优先选能满足使用需求的限制**。在「防止指纹读取 → 网络与脚本」单独设置。默认遵循网站原有策略。选「仅允许同源连接」会限制跨源 fetch、XHR、WebSocket 等，仍可加载第三方脚本、字体和图片。部分 API 或视频可能无法使用。
-- **只读文章可选「静态阅读」**。用附加的内容安全策略禁止网页脚本、框架、后台线程创建、网络连接和表单提交。仅允许同源图片、字体和样式，以及内联样式和 data 图片。依赖脚本的页面可能空白。此模式仍允许页面导航和部分资源请求，也不会清除 Cookie 或已有服务。选择「遵循网站策略」并刷新可撤销。
+- **Configure first.** Set up permissions and site rules before visiting. Use separate browser profiles to keep accounts, cookies, site data and registered services apart.
+- **Check platform hints.** Since v0.2.4, setting a browser, OS, screen or memory value also restricts Client Hints, including for existing rules. Select macOS, reload and inspect fresh requests in the browser's Network panel. Authorized matching requests should omit `Sec-CH-UA-Platform` and `Sec-CH-UA`. The local check should report `userAgentData` as unavailable on the target page. To restore native behavior, reset the linked preferences and the independent Client Hints control.
+- **Check frames separately.** Authorized frames match their own URLs by default. Choose **Top level only** to narrow page script coverage. Block frames on sites that work without them or restrict new workers on sites you distrust. Existing services, unauthorized destinations and special frames can still expose native values.
+- **Use the least disruptive network controls.** Under **Fingerprint protection → Network and scripts**, the default follows the site's policy. **Same-origin connections only** restricts cross-origin fetch, XHR and WebSocket requests. Third-party scripts, fonts and images may still load. Some APIs and video may fail.
+- **Try static reading for articles.** An additional content security policy blocks page scripts, frames, new workers, network connections and form submission. It permits same-origin images, fonts and styles, plus inline styles and data images. Script-dependent pages may appear blank. Navigation, some resource loads, cookies and existing services remain available. Restore the site's policy and reload to undo this mode.
 
-这些功能无法隐藏网络出口、浏览器内核或已登录的身份。修改过的接口和少见的设置组合也可能成为识别信号。
+MoeMask cannot hide your network exit, browser engine or signed-in identity. Sites can detect modified APIs. Unusual combinations of settings may make you easier to identify.
 
-## 本地指纹检测
+## Local fingerprint check
 
-从弹窗或设置打开「指纹检测」。选择检测环境后，点击「开始检测」。扩展本地环境显示未应用站点偏好的读数。选择已授权的普通网页，测量该标签页顶层脚本可见的数据。更改规则后，请先刷新目标网页。
+Open **Fingerprint check** (指纹检测) from the popup or Settings, choose an environment and start the check. The local extension environment shows readings without site preferences. An authorized web tab shows what its top-level scripts can see. Reload that tab first if you changed any rules.
 
-检测中心并列显示配置目标、规则状态与顶层页面实测值，对照 UA 与浏览器内核、主版本、语言与 Intl、CSS 与脚本屏幕读数。可读的同源 HTTP(S) 框架会与顶层读数对照，最多检查前 16 个直属框架，不创建新框架。跨源和空白框架未检测。后台线程只检查页面可见的构造器和服务控制状态，不创建测试线程，也不推断线程内部读数。读数不符时，先刷新网站并核对授权。检测中心列出 UA、平台、语言、屏幕、时区、硬件和 Client Hints 等信息，并对 Canvas、WebGL 2 和离线音频分别采样两次。摘要一致仅说明本次读数可重复。对比不同网站时，使用同一浏览器、相同的测试输入和相同环境。WebGL 2 不可用也可能是设备或浏览器限制。
+The report compares your target settings, rule status and measured values. It checks UA against browser engine and major version, language against `Intl`, and screen dimensions against CSS. It also shows platform, time zone, hardware and Client Hints. For mismatches, check permissions and reload before testing again.
 
-MoeMask 不上传或持久保存检测结果。检测不读取网页原有画布，不调用麦克风。网页可以察觉采样、干预结果或记录调用。检测不覆盖 HTTP 请求头、网络出口或后台线程。
+- MoeMask examines up to the first 16 direct frames and compares readable same-origin HTTP(S) frames with the top page. It creates no frames and skips cross-origin and blank frames.
+- Worker checks inspect exposed constructors and service worker control status. They do not start workers or measure values inside them.
+- Canvas, WebGL 2 and offline audio each get two samples. Matching digests only show that the readings repeated in this run. Compare sites with the same browser, environment and test inputs. Device or browser restrictions may make WebGL 2 unavailable.
 
-## 固定媒体指纹
+MoeMask does not upload or persist results, sample existing page canvases or access the microphone. Sites can observe the calls, log them or interfere with results. This check cannot verify HTTP headers, the network exit or worker internals.
 
-媒体保护默认关闭，单站可以单独覆盖分组。两种固定按钮只修改 Canvas、WebGL 和 Web Audio，其他设置保持原选择。
+## Stable media fingerprints
 
-- **按网站固定**。按匹配规则和实际主机名分别生成，子域规则下的不同主机也会分开。端口、路径和协议不参与。更换匹配规则可能改变结果。
-- **按分组固定**。相同分组使用相同调整，改组名不会重置。同组网站可能更容易互相关联。
-- **一键严格保护**。同时启用下表六项限制，可能影响登录、地图、游戏、音频与导出。「网络与脚本」保持原选择。
+Media protection is off by default. Each site can override its group. The two stable modes change only Canvas, WebGL and Web Audio settings.
 
-固定模式在本机生成随机密钥并独立于配置保存。刷新和正常重启沿用原有调整。重新安装、清除扩展数据或换浏览器导入配置可能改变结果。导出文件不含密钥。
+- **Per site** uses the matching rule and actual hostname. Subdomains under one rule can get different adjustments. Port, path and protocol have no effect. Switching rules can change the result.
+- **Per group** shares adjustments within a group. Renaming the group preserves them. Sites in the same group may find it easier to link visits.
+- **One-click strict protection** enables the six restrictions listed below and leaves **Network and scripts** unchanged. It may disrupt sign-in, maps, games, audio or exports.
 
-| 固定项 | 保留的功能与调整范围 | 局限 |
+MoeMask generates a random key locally and keeps it separate from your configuration. Adjustments normally survive reloads and restarts. Reinstallation, clearing extension data or importing settings in another browser can produce different results. Exports exclude the key.
+
+| API | What stays available and what changes | Limits |
 | --- | --- | --- |
-| Canvas | 保留绘制，轻微调整常用 8 位像素读回和 PNG 等导出副本，不改原画布 | 精确图片处理或大图导出可能受影响。透明像素、浮点、视频流和部分位图路径不覆盖 |
-| WebGL | 保留 3D 绘制，对常用 RGBA 8 位数组读回做固定调整，详细显卡查询改用浏览器普通厂商与渲染器值 | 不统一驱动、着色器、扩展列表和硬件能力。GPU 缓冲及 WebGPU 不覆盖。画布导出请同时开启 Canvas |
-| Web Audio | 保留实时播放和录音接口，轻微调整离线渲染采样和分析器浮点数据 | 字节分析与静音保持原生，精确离线音频编辑建议使用原生 |
+| Canvas | Keeps drawing intact. Slightly adjusts common 8-bit pixel reads and exported copies such as PNGs. | Can affect precise image work and large exports. Transparent pixels, floating-point data, video streams and some bitmap paths are outside coverage. |
+| WebGL | Keeps 3D rendering. Adjusts common 8-bit RGBA array reads and returns ordinary vendor and renderer values for detailed GPU queries. | Drivers, shaders, extensions and hardware capabilities vary. GPU buffers and WebGPU are outside coverage. Enable Canvas protection for canvas exports. |
+| Web Audio | Keeps live playback and recording interfaces. Slightly adjusts offline rendering samples and floating-point analyser data. | Byte analysis and silence stay native. Use native values for precise offline audio editing. |
 
-**固定的是对读数的调整。** 浏览器版本、硬件、输入内容、内置隐私保护和网站代码都可能影响最终摘要。微调可以被检测到，仍可能保留可关联的原始特征。
+**The adjustment is stable.** Final digests also depend on hardware, browser version, input, built-in privacy features and site code. Sites may detect the adjustment or still correlate underlying features.
 
-## 严格保护的覆盖范围
+## Strict protection coverage
 
-| 选项 | 开启后的行为 | 限制与兼容性 |
+| Control | Effect | Limits and compatibility |
 | --- | --- | --- |
-| Client Hints | 限制页面读取 `navigator.userAgentData` 和高熵值，移除常见 UA、设备内存和尺寸提示头及服务器的 Accept-CH、Critical-CH 等协商头 | 按请求目标匹配，覆盖有权限的子资源。第三方目标或缺少发起方权限的请求可能不受保护。Firefox 没有的接口不会补建 |
-| Worker | 限制新建 Worker、SharedWorker 和注册 Service Worker，同时追加文档的 worker-src 限制 | 不清除已注册的服务，也不终止已有线程。可能影响离线使用和后台计算 |
-| iframe | 「保护匹配的框架」让已授权的子页面按**自己的网址**应用指纹脚本和导航偏好。「只允许同源」和「阻止框架加载」还会追加 frame-src 限制 | 不自动授权第三方。空白页、srcdoc、缓存恢复等情形可能例外。拦截框架可能影响登录、验证码或视频 |
-| Canvas | 限制 2D 画布像素读取和常用导出路径，涉及普通和离屏画布 | 保留绘制和文字测量。可能影响截图、图片编辑与导出 |
-| WebGL | 阻止新建 WebGL 和 WebGL 2 上下文 | 可能影响地图、游戏和 3D 内容。WebGPU 不在此项范围内 |
-| AudioContext | 阻止新建实时和离线 Web Audio 上下文 | 可能影响录音和音效。不经 Web Audio 的普通媒体播放仍可使用 |
+| Client Hints | Restricts `navigator.userAgentData` and high-entropy values. Removes common UA, device memory and size hints plus negotiation headers such as `Accept-CH` and `Critical-CH`. | Rules follow the request destination and include authorized subresources. Third parties and requests without initiator access may escape coverage. Absent Firefox APIs stay absent. |
+| Worker | Restricts new Workers, SharedWorkers and service worker registration. Adds a `worker-src` policy. | Existing workers and registrations remain. Offline functionality and background computation may break. |
+| iframe | Matching frames get preferences based on their own URLs. Same-origin-only and blocked frames also use `frame-src`. | Third-party access requires permission. Blank pages, `srcdoc` and cache restores may behave differently. Blocking can affect sign-in, challenges or video. |
+| Canvas | Restricts 2D pixel reads and common export paths on regular and offscreen canvases. | Drawing and text measurement remain. Screenshots, editing and exports can break. |
+| WebGL | Blocks creation of WebGL and WebGL 2 contexts. | Can affect maps, games and 3D content. WebGPU stays available where supported. |
+| AudioContext | Blocks creation of live and offline Web Audio contexts. | Can affect recording and effects. Ordinary media playback outside Web Audio can still work. |
 
-对文档追加的内容安全策略（CSP）与网站自己的策略同时生效。页面脚本可检测到这些限制，无法保证消除所有指纹。大量规则可能超过浏览器配额，如弹窗报告加载失败，请减少规则并重新检查。
+Additional content security policies (CSP) apply alongside the site's own policy. Page scripts may detect the restrictions. If a large ruleset exceeds browser quotas and the popup reports failure, reduce the rule count and check again.
 
-## 指纹偏好的覆盖范围
+## Fingerprint preference coverage
 
-新选项默认保持原生。旧版导出的配置仍可导入。浏览器标识和系统使用联动预设，只选一个时，根据当前桌面环境推断另一个。要固定完整组合，请同时选择两者。弹窗可查看每项的目标值。已注册表示浏览器接受了脚本规则，网页仍可能读取其他环境信息。
+New preferences start with native values. Older configuration exports remain importable. Browser and OS presets are linked. Selecting just one makes MoeMask infer the other from the current desktop environment when possible. Select both for a specific combination. The popup shows target values. A registered script means the browser accepted it. Other information may still reveal your environment.
 
-| 偏好 | 已覆盖 | 仍可能暴露或保持原生 |
+| Preference | Coverage | What can stay native or visible |
 | --- | --- | --- |
-| UA 和系统 | Chrome 158 或 Firefox 161，搭配 Windows、macOS、Linux。修改匹配目标的 User-Agent 和 navigator 的主要标识 | 浏览器内核、未授权的资源请求、已有后台线程、未保护的子页面 |
-| 屏幕分辨率 | 10 种尺寸，修改 screen 的宽高与可用宽高 | 窗口、视口、CSS 媒体查询、DPR |
-| 显示时区 | 可选固定时区或跟随出口，覆盖默认 Intl.DateTimeFormat、Date 常用本地读取和格式化、时差及夏令时 | 显式时区、时间戳和 UTC 不变。本地日期解析、按年月日构造和本地 setter 仍用原时区，日历页面可能出现偏差 |
-| 硬件参数 | 逻辑处理器数、设备内存、最大触控点数 | 仅覆盖浏览器已有接口。Firefox 通常没有 deviceMemory。GPU、实际性能和触控能力不变 |
-| 字体和语言 | 顶层正文样式、匹配请求的 Accept-Language、匹配页面的 navigator.language 和单项 navigator.languages | 已安装字体、Intl 默认区域、已有 Worker 和网站账号偏好 |
+| Browser and OS | Chrome 158 or Firefox 161 on Windows, macOS or Linux. Adjusts matching User-Agent headers and primary `navigator` identifiers. | Browser engine, unauthorized resources, existing workers and unprotected frames. |
+| Screen resolution | Ten presets for screen width, height and available dimensions. | Window size, viewport, CSS media queries and device pixel ratio. |
+| Display time zone | Fixed or exit-based. Covers default `Intl.DateTimeFormat`, common local `Date` reads and formatting, UTC offset and daylight saving time. | Explicit zones, timestamps and UTC stay unchanged. Local parsing, date-component constructors and local setters use the original time zone, which can affect calendars. |
+| Hardware | Logical processor count, device memory and maximum touch points on existing APIs. | Firefox usually lacks `deviceMemory`. GPU, actual performance and touch capability remain unchanged. |
+| Font and language | Top-level body styling, matching `Accept-Language` headers, `navigator.language` and a single-entry `navigator.languages`. | Installed fonts, default `Intl` locale, existing workers and account preferences. |
 
-这些修改可被页面检测到，少见组合可能更容易被识别。需要避免兼容问题时，优先使用原生值。默认在普通 HTTP 与 HTTPS 网页及已匹配的框架中应用指纹脚本。浏览器受限页面、缓存恢复和站点自身脚本可能影响结果。
+Scripts normally apply to regular HTTP(S) pages and matching frames. Browser restrictions, cached documents and page scripts can affect results. Use native values where compatibility matters.
 
-## 隐私和权限
+## Privacy and permissions
 
-| 权限 | 用途 |
+| Permission | Purpose |
 | --- | --- |
-| storage | 本地保存配置。导出文件含域名，分享前请检查 |
-| alarms | 启用出口时区检测后安排定期检查 |
-| activeTab | 打开弹窗时识别当前网站 |
-| scripting | 为已授权的页面预注册随包的指纹脚本，应用和撤销字体样式 |
-| declarativeNetRequestWithHostAccess | 为已授权的请求设置语言和 UA、限制设备提示、追加文档安全策略、按需拦截第三方跟踪请求 |
-| HTTP / HTTPS 主机访问（按需） | 对选定主机或子域持续应用规则，覆盖所有端口。出口时区检测按需申请检测服务的 HTTPS 主机权限。启用全局跟踪拦截或导入大型规则集需要所有网站权限 |
-| webRequest（按需） | 用户启动请求分析后，短时统计指定标签页内已授权的请求。单独开启拦截不需要此权限 |
-| cookies（Firefox 按需） | 浏览器借此允许扩展查看标签页的容器编号并指定目标容器。扩展不读取或修改 Cookie 内容，可从弹窗撤回 |
-| privacy（按需） | 读取、设置及恢复 WebRTC 策略 |
+| `storage` | Saves settings locally. Review exported files for private domains before sharing. |
+| `alarms` | Schedules time zone checks when enabled. |
+| `activeTab` | Identifies the current site when you open the popup. |
+| `scripting` | Registers bundled scripts on authorized pages and applies or removes font styles. |
+| `declarativeNetRequestWithHostAccess` | Sets authorized UA and language headers, restricts hints, adds document security policies and optionally blocks third-party trackers. |
+| HTTP and HTTPS host access (optional) | Applies rules to selected hosts and subdomains on all ports. Lookup services need HTTPS host access. Default protection, global tracker blocking and large lists need access to all sites. |
+| `webRequest` (optional) | Temporarily counts authorized requests in a selected tab during user-initiated analysis. Blocking works without it. |
+| `cookies` (Firefox, optional) | Allows MoeMask to see tab container IDs and open a tab in a selected container. MoeMask never reads or edits cookie contents. Revoke access in the popup. |
+| `privacy` (optional) | Reads, sets and restores WebRTC policy. |
 
-本扩展不上传访问记录。Chrome 的限制非代理 UDP 模式仍允许部分连接。
+MoeMask does not upload browsing history. Chrome's non-proxied UDP restriction still allows some connections. Groups do not isolate cookies, IP addresses or accounts. Use separate profiles and sign-ins for separate identities.
 
-**分组不会分离 Cookie、登录身份或 IP。** 需要隔离不同身份时，建议使用独立浏览器配置文件并分开登录。
+## Development
 
-## 开发
+[Design and roadmap](docs/design.md) · [Verification and releases](docs/release.md) · [Report an issue](https://github.com/MoeTwT/MoeMask/issues)
 
-[设计与后续计划](docs/design.md) · [验证与发布](docs/release.md) · [提交问题](https://github.com/MoeTwT/MoeMask/issues)
+Use fictional domains and sanitized settings in reports. Leave out browsing history, account details, cookies and complete configuration backups.
 
-反馈时请用虚构域名和脱敏后的设置复现，避免附上浏览记录、账号、Cookie 或完整配置备份。
+The code uses the [MIT license](LICENSE). The bundled [Public Suffix List data](extension/common/psl.js) is licensed under [MPL 2.0](extension/common/PSL-LICENSE.txt) and helps reject wildcard grants for public suffixes and shared hosting roots.
 
-项目代码使用 [MIT 许可证](LICENSE)。随包的 [Public Suffix List 数据](extension/common/psl.js) 遵循 [MPL 2.0](extension/common/PSL-LICENSE.txt)，用于拒绝对公共后缀或多租户托管根域的通配授权。
+## Local performance and restart tests
 
-## 本地性能复测
-
-完成打包并安装烟测所用的 Selenium 后，可在临时浏览器配置中测试本地 `.mmr` 文件。以下两次分别测量独立注册列表和列表与默认保护使用同一分组的情况。将 `chrome` 换成 `firefox` 可以复测 Firefox。
+After packaging and installing Selenium for the smoke tests, benchmark a local `.mmr` file in a disposable profile. The first command registers the list alone. The second uses the same group for the list and default protection. Substitute `firefox` to test Firefox.
 
 ```sh
 python3 scripts/benchmark.py ./sample.mmr --browser chrome
 python3 scripts/benchmark.py ./sample.mmr --browser chrome --fallback personal
 ```
 
-脚本会排除需要单独确认的宽泛后缀。首次应用计时从写入已编译规则开始，到后台确认结束。状态查询取 11 次中位数，刷新和分组改名各取 5 次中位数，单位为毫秒。结果包含浏览器注册耗时，不代表每次网页请求的延迟。大列表首次写入 Chrome 持久脚本可能需要数十秒。与默认保护效果相同的列表仍保留命中来源，省去重复的脚本和网络规则。
+The benchmark skips broad suffixes that require extra confirmation. Initial application time runs from writing compiled rules to background acknowledgement. Status checks use the median of 11 runs. Refresh and group rename times each use five runs. Results in milliseconds include browser registration time and do not measure per-request delay. Initial persistent registration of large lists in Chrome can take tens of seconds. A list equivalent to default protection keeps its match attribution while avoiding duplicate scripts and network rules.
 
-在 Linux 上可用 Chrome for Testing 与匹配的 ChromeDriver 验证完整退出后首次访问。脚本在临时配置中预授网站权限、加载解压版，并将测试域名映射到本机。选用列表实际覆盖的域名树。例如在仓库根目录运行以下命令，检查首个请求、首段脚本、网址参数与片段、原生例外和默认分组。
+On Linux, use Chrome for Testing and a matching ChromeDriver to check the first visit after a full restart. The script uses a temporary profile, pre-grants host access, loads the unpacked extension and maps test domains to a local server. Pick a domain tree actually covered by the list. Run from the repository root to check the first request, earliest script, URL parameters and fragment, native exception and default group.
 
 ```sh
 python3 scripts/smoke_restart.py --mmr ./cn-domain.mmr --suffix bilibili.com --runs 3
 python3 scripts/smoke_restart.py --mmr ./cn-domain.mmr --suffix bilibili.com --runs 3 --fallback reading
+python3 scripts/smoke_restart.py --launch page --fallback reading --unlisted unlisted.test --https
 ```
+
+Compare `--launch page` with `--launch direct` to reproduce cold-start timing differences. Direct navigation may expose native values. Local HTTPS tests use OpenSSL to generate a temporary certificate trusted only by the test profile.

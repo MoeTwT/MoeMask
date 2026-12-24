@@ -129,7 +129,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     // Preserve the user's fixed preference for export, rollback and disable.
     const effective = zone ? {...config, groups: {...config.groups,
       [zone.group]: {...config.groups[zone.group], timezone: zone.value}}} : config;
-    const requested = rules.fallback(mode);
+    const requested = rules.fallback(mode, config.groups);
     const fallback = requested && await api.permissions.contains({origins: MoeLists.all}) ? requested : null;
     const rotation = fallback && rules.canRotate(mode, config.groups) ? rules.rotation(schedule) : null;
     if (rotation) fallback.rotation = rotation;
@@ -138,7 +138,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       api.permissions.contains({origins: rules.patterns(rule)})));
     let partial = fallbackPending || config.rules.some((rule, i) => rule.group !== 'native' && !granted[i]);
     const items = [];
-    for (const item of MoeLists.validate(domainLists, context?.items)) {
+    for (const item of MoeLists.validate(domainLists, context?.items, config.groups)) {
       if (fallback || await api.permissions.contains({origins: MoeLists.permissions(item)})) {
         items.push(item);
         granted.push(true);
@@ -149,7 +149,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const fallbackMode = fallback ? mode : null;
     // Display names do not affect the registration plan. Compare large validated
     // payloads directly instead of serializing them into another multi-MB string.
-    const groups = Object.values(config.groups).map(({name, ...prefs}) => prefs);
+    const groups = Object.entries(config.groups).map(([id, {name, ...prefs}]) => [id, prefs]);
     const snapshot = JSON.stringify([groups, zone, rotation, config.rules, granted, protection, fallbackMode, fallbackPending,
       items.map(({name, group}) => [name, group])]);
     return {config, effective, zone, rotation, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,

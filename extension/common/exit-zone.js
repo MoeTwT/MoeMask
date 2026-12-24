@@ -79,13 +79,18 @@ globalThis.MoeExitZone = (() => {
     Pacific/Tahiti Pacific/Tarawa Pacific/Tongatapu Pacific/Truk Pacific/Wake Pacific/Wallis UTC
   `.trim().split(/\s+/));
   const alarm = 'moemask-exit-zone';
-  const standard = 'https://ipapi.co/timezone/';
+  const standard = '';
+  const maxSources = 4;
+  const period = 30;
+  const interval = period * 60000;
+  const maxBytes = 16384;
 
   function endpoint(value) {
+    if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /[\s\\]/.test(value)) throw Error('Invalid endpoint');
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port ||
         url.href.includes('?') || url.href.includes('#') || url.href.length > 512 ||
-        !/^[a-z0-9.-]+$/.test(url.hostname)) throw Error('Invalid endpoint');
+        !/^[a-z0-9.-]+$/.test(url.hostname) || url.hostname.endsWith('.')) throw Error('Invalid endpoint');
     return {url: url.href, origins: ['https://' + url.hostname + '/*']};
   }
 
@@ -98,15 +103,22 @@ globalThis.MoeExitZone = (() => {
     throw Error('Unknown zone');
   }
 
-  function selection(saved) {
-    if (!['personal', 'reading'].includes(saved?.group)) return null;
+  // Legacy single-source records remain single-source. No implicit providers.
+  function selection(saved, groups) {
+    if (!saved || !MoeRules.isGroup(saved.group, groups)) return null;
+    const inputs = saved.urls === undefined ? [saved.url] : saved.urls;
+    if (!Array.isArray(inputs) || !inputs.length || inputs.length > maxSources) return null;
     try {
-      return {group: saved.group, ...endpoint(saved.url)};
+      const sources = Array.from(inputs, endpoint);
+      const urls = sources.map(source => source.url);
+      const origins = sources.flatMap(source => source.origins);
+      if (new Set(origins).size !== origins.length) return null;
+      return {group: saved.group, url: urls[0], urls, origins};
     } catch { return null; }
   }
 
   function effective(config, saved) {
-    const selected = selection(saved);
+    const selected = selection(saved, config.groups);
     if (!selected) return null;
     const group = selected.group;
     let value = config.groups[group].timezone || 'UTC';
@@ -116,19 +128,38 @@ globalThis.MoeExitZone = (() => {
     return {group, value};
   }
 
+  function readZone(text) {
+    if (!text.trimStart().startsWith('{')) return parse(text);
+    const data = JSON.parse(text);
+    if (data.success === false || data.error || data.status === 'fail') throw Error('Lookup failed');
+    const zone = data.timezone ?? data.time_zone ?? data.location?.timezone;
+    return parse(typeof zone === 'string' ? zone : zone?.id ?? zone?.name);
+  }
+
+  function retryTime(response) {
+    const after = response.headers.get('retry-after');
+    const now = Date.now();
+    const until = /^\d+$/.test(after) ? now + Number(after) * 1000 : Date.parse(after);
+    return Math.min(8640000000000000, Math.max(now + interval, until || 0));
+  }
+
   async function lookup(url, signal) {
     const response = await fetch(url, {signal, method: 'GET', credentials: 'omit', cache: 'no-store',
-      redirect: 'error', referrerPolicy: 'no-referrer', headers: {Accept:'text/plain'}});
-    if (!response.ok || Number(response.headers.get('content-length')) > 128) throw Error('Lookup failed');
+      redirect: 'error', referrerPolicy: 'no-referrer', headers: {Accept:'text/plain, application/json'}});
+    if (!response.ok || Number(response.headers.get('content-length')) > maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      if ([429, 503].includes(response.status)) return {cooldown:retryTime(response)};
+      throw Error('Lookup failed');
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8', {fatal:true});
     let text = '', length = 0;
     try {
       for (;;) {
         const {done, value} = await reader.read();
-        if (done) return parse(text + decoder.decode());
+        if (done) return {zone:readZone(text + decoder.decode())};
         length += value.length;
-        if (length > 128) throw Error('Invalid length');
+        if (length > maxBytes) throw Error('Invalid length');
         text += decoder.decode(value, {stream:true});
       }
     } finally {
@@ -146,30 +177,56 @@ globalThis.MoeExitZone = (() => {
       writes = result.catch(() => {});
       return result;
     }
-    async function schedule() {
-      const {exitZone} = await local.get('exitZone');
-      if (!selection(exitZone)) return api.alarms.clear(alarm);
-      await api.alarms.create(alarm, {periodInMinutes: 5});
+    async function state() {
+      const {exitZone, config} = await local.get(['exitZone', 'config']);
+      const groups = config?.groups ?? MoeRules.defaults().groups;
+      return {saved:exitZone, groups, selected:selection(exitZone, groups)};
     }
-    async function probe(token) {
+
+    async function schedule() {
+      if (!(await state()).selected) return api.alarms.clear(alarm);
+      await api.alarms.create(alarm, {periodInMinutes: period});
+    }
+
+    async function probe(token, onBoot) {
       await writes;
-      const {exitZone: saved} = await local.get('exitZone');
-      const selected = selection(saved);
+      const {saved, selected} = await state();
       if (!selected || token !== generation) return false;
-      const request = new AbortController();
-      controller = request;
-      const timeout = setTimeout(() => request.abort(), 8000);
-      let zone;
-      try {
-        if (await api.permissions.contains({origins: selected.origins}) && token === generation) {
-          zone = await lookup(selected.url, request.signal);
+      const now = Date.now();
+      const last = saved.attempted ?? saved.checked;
+      if (onBoot && last <= now && now - last < interval) return !saved.failed;
+      const {urls, origins} = selected;
+      const cooldowns = urls.map((_, i) => saved.cooldowns?.[i] > now ? saved.cooldowns[i] : 0);
+      // Advance on failure too. Never fan a single lookup out to other hosts.
+      const start = Number.isInteger(saved.next) && urls[saved.next] ? saved.next : 0;
+      let index = -1;
+      for (let offset = 0; offset < urls.length; offset++) {
+        const i = (start + offset) % urls.length;
+        if (!cooldowns[i] && await api.permissions.contains({origins:[origins[i]]})) {
+          index = i;
+          break;
         }
-      } catch { /* Retain the most recent successful zone, never a native fallback. */ }
-      finally { clearTimeout(timeout); }
+      }
+      if (token !== generation) return false;
+      const attempt = {...saved, failed:true, attempted:now, cooldowns};
+      let zone;
+      if (index >= 0) {
+        attempt.lastSource = urls[index];
+        attempt.next = (index + 1) % urls.length;
+        const request = new AbortController();
+        controller = request;
+        const timeout = setTimeout(() => request.abort(), 8000);
+        try {
+          const result = await lookup(urls[index], request.signal);
+          zone = result.zone;
+          cooldowns[index] = result.cooldown ?? 0;
+        } catch { /* Retain the last usable zone, never the response or IP. */ }
+        finally { clearTimeout(timeout); }
+      }
       const changed = await serialize(async () => {
         if (token !== generation) return false;
-        const next = zone ? {...saved, zone, checked: Date.now(), failed:false} : {...saved, failed:true};
-        if (zone || !saved.failed) await local.set({exitZone: next});
+        const next = zone ? {...attempt, zone, checked: Date.now(), failed:false} : attempt;
+        await local.set({exitZone:next});
         return zone && zone !== saved.zone;
       });
       if (changed) {
@@ -179,17 +236,17 @@ globalThis.MoeExitZone = (() => {
           // A script update can fail even after a valid service response.
           // Do not report this zone as applied or skip retrying it next time.
           await serialize(async () => {
-            if (token === generation) await local.set({exitZone: {...saved, failed:true}});
+            if (token === generation) await local.set({exitZone:attempt});
           });
           throw error;
         }
       }
       return token === generation && Boolean(zone);
     }
-    function check() {
+    function check(onBoot = false) {
       if (flight) return flight;
       const token = generation;
-      flight = probe(token).finally(() => {
+      flight = probe(token, onBoot).finally(() => {
         if (token === generation) flight = controller = null;
       });
       return flight;
@@ -203,20 +260,28 @@ globalThis.MoeExitZone = (() => {
       await serialize(async () => {
         if (!selected) await local.remove('exitZone');
         else {
-          const {exitZone: old} = await local.get('exitZone');
-          const {url, group} = selected;
-          if (!await api.permissions.contains({origins: selected.origins})) throw Error('Permission missing');
-          await local.set({exitZone: old?.url === url ? {...old, group} : {group, url}});
+          const {saved, groups, selected:old} = await state();
+          const {url, urls, origins, group} = selected;
+          if (!MoeRules.isGroup(group, groups)) throw Error('Unknown group');
+          if (!await api.permissions.contains({origins})) throw Error('Permission missing');
+          const same = old?.urls.length === urls.length && urls.every(value => old.urls.includes(value));
+          // Keep each host's Retry-After even if the user reorders the list.
+          const cooldowns = origins.map(origin => saved?.cooldowns?.[old?.origins.indexOf(origin)] ?? 0);
+          const previous = same ? saved : {};
+          const next = same && old.urls[saved.next] ? urls.indexOf(old.urls[saved.next]) : 0;
+          await local.set({exitZone: {...previous, group, url, urls, cooldowns, next}});
         }
         await schedule();
       });
       await refresh();
       return !selected || (token === generation && check());
     }
-    const boot = () => serialize(schedule).then(check).catch(() => {});
+    const boot = () => serialize(schedule).then(() => check(true)).catch(() => {});
     api.runtime.onStartup.addListener(boot);
     api.runtime.onInstalled.addListener(boot);
     api.alarms.onAlarm.addListener(event => {
+      // The periodic alarm is scheduled before refresh. The first interval
+      // may therefore elapse slightly before 30 minutes since the HTTP call.
       if (event.name === alarm) check().catch(() => {});
     });
     api.runtime.onMessage.addListener((message, sender, reply) => {
@@ -231,5 +296,5 @@ globalThis.MoeExitZone = (() => {
     });
   }
 
-  return Object.freeze({standard, endpoint, zones, selection, effective, parse, start});
+  return Object.freeze({standard, maxSources, period, endpoint, zones, selection, effective, parse, start});
 })();

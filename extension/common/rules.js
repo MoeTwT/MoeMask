@@ -166,11 +166,31 @@
     return result;
   }
 
+  const builtins = ['personal', 'reading'];
+  const maxGroups = 32;
+  function isGroup(id, groups) {
+    return typeof id === 'string' && (builtins.includes(id) || /^g_[a-f0-9]{32}$/.test(id)) &&
+      (groups === undefined || Object.hasOwn(groups, id));
+  }
+
+  function groupUsage(id, {config, domainLists = [], fallback, exitZone}) {
+    const used = [];
+    if (config.rules.some(rule => rule.group === id)) used.push('站点规则');
+    if (domainLists.some(list => list.group === id)) used.push('域名规则集');
+    if (fallback === id) used.push('默认保护');
+    if (exitZone?.group === id) used.push('出口时区');
+    return used;
+  }
+
   function validate(config) {
     fields(config, ['version', 'groups', 'rules']);
     if (config.version !== 1) throw new Error('不支持此配置版本。');
     const groups = {};
-    const ids = ['personal', 'reading'];
+    const keys = Object.keys(config.groups ?? {});
+    if (keys.length > maxGroups) throw Error('最多保存 ' + maxGroups + ' 个分组。');
+    if (keys.some(id => !isGroup(id))) throw Error('分组标识无效。');
+    // Keep built-ins first even when the storage backend reorders keys.
+    const ids = [...builtins, ...keys.filter(id => !builtins.includes(id)).sort()];
     fields(config.groups, ids);
     for (const id of ids) {
       const group = config.groups[id];
@@ -201,9 +221,9 @@
 
   // Synthetic defaults never enter the imported rule array or host patterns.
   // Fixed templates must mask every inherited value, including future fields.
-  function fallback(mode) {
+  function fallback(mode, groups) {
     const base = {match: 'default', host: ''};
-    if (mode === 'personal' || mode === 'reading') return {...base, group: mode};
+    if (isGroup(mode, groups)) return {...base, group: mode};
     if (mode !== 'site' && mode !== 'strict') return null;
     const fixed = {...base, group: 'personal', ...nativeValues,
       canvas: 'site', webgl: 'site', audio: 'site'};
@@ -219,7 +239,7 @@
   }
 
   function canRotate(mode, groups) {
-    const rule = fallback(mode);
+    const rule = fallback(mode, groups);
     return Boolean(rule && ['canvas', 'webgl', 'audio'].some(field =>
       ['site', 'group'].includes(rule[field] ?? groups[rule.group][field])));
   }
@@ -233,7 +253,7 @@
   function fallbackLabel(mode, groups) {
     if (mode === 'site') return '按网站固定媒体指纹';
     if (mode === 'strict') return '严格保护';
-    if (mode === 'personal' || mode === 'reading') return '跟随分组 · ' + groups[mode].name;
+    if (isGroup(mode, groups)) return '跟随分组 · ' + groups[mode].name;
     return '保持原生';
   }
 
@@ -279,7 +299,7 @@
   }
 
   globalThis.MoeRules = Object.freeze({
-    rotationDays, rotation, canRotate, rotationLabel, nextRotation,
+    maxGroups, isGroup, groupUsage, rotationDays, rotation, canRotate, rotationLabel, nextRotation,
     defaults, normalizeHost, validate, resolve, resolver, fallback, fallbackLabel, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
   });
 })();

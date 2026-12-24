@@ -219,6 +219,10 @@
     if (!unchanged(previous, items)) throw Error('规则集已在其他页面更改，请刷新后重试。');
     status('正在应用规则集，请勿关闭设置页。自定义大型列表可能需要较长时间…');
     review.hidden = false;
+    const current = await read();
+    if (packed.some(item => !MoeRules.isGroup(item.group, current.groups))) {
+      throw Error('分组已变动，请重新选择。');
+    }
     await api.storage.local.set({domainLists: packed});
     const state = await api.runtime.sendMessage({type: 'refresh'}).catch(() => null);
     if (!state || state.error) {
@@ -242,7 +246,7 @@
   async function apply() {
     const {name, compiled, text} = preview;
     const item = {name, group: $('listGroup').value, ...(compiled ? {compiled} : {text})};
-    const checked = validate([...items.filter(old => old.name !== item.name), item], items);
+    const checked = validate([...items.filter(old => old.name !== item.name), item], items, config.groups);
     const origins = permissions(preview);
     if (!MoeAccess.confirmGrant(origins)) return;
     if (!await api.permissions.request({origins})) throw Error('没有获得授权，未更改规则集。');
@@ -255,9 +259,9 @@
     const {groups} = config;
     const group = $('listGroup').value;
     $('listGroup').replaceChildren(...Object.entries(groups).map(([id, item]) => new Option(item.name, id)));
-    if (group) $('listGroup').value = group;
+    if (MoeRules.isGroup(group, groups)) $('listGroup').value = group;
     const raw = await saved();
-    items = MoeLists.validateSaved(raw);
+    items = MoeLists.validateSaved(raw, groups);
     const {tracking, fallback} = await api.storage.local.get(['tracking', 'fallback']);
     deps = MoeLists.dependencies(config.rules, items, tracking?.enabled, fallback);
     ({origins: grants = []} = await api.permissions.getAll());

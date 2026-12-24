@@ -12,7 +12,7 @@ globalThis.MoeNavigation = (() => {
     try { host = MoeRules.normalizeHost(input); } catch { return null; }
     const item = context.lists?.items[context.lists.lookup(host)];
     // Standalone protections do not establish a shared group identity.
-    const grouped = ['personal', 'reading'].includes(context.fallbackMode);
+    const grouped = MoeRules.isGroup(context.fallbackMode, context.config.groups);
     const fallback = item ? {host, group: item.group, match: 'list'} : grouped ? context.fallback : null;
     const choice = (context.resolve ?? MoeRules.resolver(context.config))(host, fallback);
     if (!choice.rule || choice.group === 'native') return null;

@@ -1,0 +1,6 @@
+.options main.wrap { max-width: 640px; padding-top: clamp(28px, 15vh, 160px); }
+.options main > section { margin-top: 18px; }
+#launch, .tools { margin-top: 18px; }
+#launch .row { margin: 6px 0 0; flex-wrap: wrap; }
+#address { flex: 1 1 235px; margin: 0; }
+#error { color: #a53947; }

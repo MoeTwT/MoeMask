@@ -115,6 +115,15 @@ button:not(:disabled):hover { background: var(--wash); color: var(--accent); }
 .popup p { font-size: 12px; margin-top: 6px; }
 .popup #rtc { padding: 18px 5px 0; }
 .popup #rtc .badge { background: #eeeae6; color: #575365; }
+#siteGroups {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+#siteGroups button:focus-visible { outline-offset: -3px; }
 .popup #rtc .switch { margin-top: 9px; }
 .popup #rtc p { margin-top: 10px; }
 .popup dl { margin-top: 15px; }
@@ -184,6 +193,24 @@ details { margin-top: 10px; }
   font-size: 12px;
 }
 #groups > .columns { align-items: start; }
+#groups .groupBar { flex-wrap: wrap; }
+#groups:has(.removeGroup:not([hidden])) .groupBar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  padding-block: 8px;
+}
+.groupBar .tools { flex-wrap: wrap; }
+.groupBar:has(#saveGroups:disabled) #cancelGroups { display: none; }
+#groupCards .card { min-width: 0; scroll-margin-top: 110px; }
+#groupCards .card:focus-within { border-color: #a59cec; }
+.removeGroup { float: right; color: #a53947; padding: 1px 4px; }
+.groupWarning { color: #a53947; }
+@media (max-width: 430px) {
+  .groupBar button { padding-inline: 8px; }
+  .groupBar svg { display: none; }
+}
 .popup .fingerprint dl { margin: 8px 0; font-size: 12px; }
 .popup .fingerprint dl div + div { margin-top: 4px; }
 .popup .fingerprint dd { text-align: right; }
@@ -277,7 +304,7 @@ dialog::backdrop { background: #1e1b3652; }
 #trackingMessage { color: var(--accent); }
 #trackingMessage.error { color: #a53947; }
 #tracking .columns, #saveTracking { margin-top: 12px; }
-#tracking textarea {
+#zoneUrl, #tracking textarea {
   margin-top: 6px;
   display: block;
   width: 100%;
@@ -333,3 +360,10 @@ dialog::backdrop { background: #1e1b3652; }
 #zoneMessage, .fingerprint label small { color: var(--accent); }
 #zoneMessage:empty { display: none; }
 #zoneMessage.error { color: #a53947; }
+
+#startupGuide .tools { margin-top: 12px; flex-wrap: wrap; }
+#startupGuide input { flex: 1 1 290px; margin: 0; }
+#startupGuide a, #zoneDetails a { color: var(--accent); }
+#startupMessage:empty { display: none; }
+#zoneLast { overflow-wrap: anywhere; }
+#zoneLast.warning { color: #a53947; }

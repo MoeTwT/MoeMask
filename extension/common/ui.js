@@ -35,6 +35,15 @@ globalThis.MoeUI = (() => {
     if (JSON.stringify(await read()) !== JSON.stringify(previous)) {
       throw new Error('设置已在其他页面更新。请刷新后重试。');
     }
+    // Import replaces site rules but not lists, default protection or exit detection.
+    const removed = Object.keys(previous.groups).filter(id => !Object.hasOwn(config.groups, id));
+    if (removed.length) {
+      const local = await api.storage.local.get(['domainLists', 'fallback', 'exitZone']);
+      for (const id of removed) {
+        const used = MoeRules.groupUsage(id, {...local, config});
+        if (used.length) throw Error('请先在' + used.join('、') + '中替换分组「' + previous.groups[id].name + '」。');
+      }
+    }
     await api.storage.local.set({config});
   }
 

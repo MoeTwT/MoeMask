@@ -85,7 +85,7 @@
     }
     config = await read();
     const source = state.list?.host.replace(/\.$/, '') === host ? state.list : null;
-    const fallback = source ? {group: source.group, match: 'list', host} : MoeRules.fallback(state.fallback);
+    const fallback = source ? {group: source.group, match: 'list', host} : MoeRules.fallback(state.fallback, config.groups);
     choice = MoeRules.resolve(config, host, fallback);
     $('checkExitZone').hidden = !state.exitTimezone;
     if (state.exitTimezone) choice.timezone = state.exitTimezone;
@@ -106,12 +106,18 @@
       !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
       rule.match === 'list' ? '规则集 · ' + source.name :
       (exact ? '精确匹配' : '域名匹配') + ' · ' + ruleName(rule);
-    for (const button of document.querySelectorAll('[data-group]')) {
-      const key = button.dataset.group;
-      if (key !== 'native') button.textContent = config.groups[key].name;
-      button.title = button.textContent;
-      button.setAttribute('aria-pressed', !isDefault && !defaultPending && key === choice.group);
+    const options = $('siteGroups');
+    options.replaceChildren();
+    for (const [id, group] of Object.entries({native: {name: '原生'}, ...config.groups})) {
+      const button = node('button', group.name);
+      button.dataset.group = id;
+      button.title = group.name;
+      button.setAttribute('aria-pressed', !isDefault && !defaultPending && id === choice.group);
+      button.onclick = () => run(() => selectGroup(id));
+      options.append(button);
     }
+    const selected = options.querySelector('[aria-pressed="true"]');
+    if (selected) options.scrollTop = selected.offsetTop - (options.clientHeight - selected.offsetHeight) / 2;
     $('fontState').textContent = font ? MoeRules.fonts[font] +
       (state.fontApplied ? ' · 已应用' : ' · 未应用') : '原生';
     $('languageState').textContent = language ? language +
@@ -148,14 +154,12 @@
     await render('refresh');
   }
 
-  for (const button of document.querySelectorAll('[data-group]')) {
-    button.onclick = () => run(() => {
-      if (!defaultPending && choice.rule?.match !== 'default' && choice.group === button.dataset.group) return;
-      if (choice.rule?.match === 'exact' &&
-          hasOverrides(choice.rule) &&
-          !confirm('切换分组会移除此主机的单独偏好。继续吗？')) return;
-      return change(button.dataset.group);
-    });
+  function selectGroup(id) {
+    if (!defaultPending && choice.rule?.match !== 'default' && choice.group === id) return;
+    if (choice.rule?.match === 'exact' &&
+        hasOverrides(choice.rule) &&
+        !confirm('切换分组会移除此主机的单独偏好。继续吗？')) return;
+    return change(id);
   }
   $('resetSite').onclick = () => run(() => {
     if (hasOverrides(choice.rule) &&

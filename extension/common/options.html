@@ -41,30 +41,29 @@
     <p>分组与规则只保存在本机。导出的文件包含站点域名，请妥善保管。</p>
     <div id="notice" role="status" hidden></div>
     <form id="groups">
-      <div class="row">
-        <h2>分组偏好</h2>
-        <button id="saveGroups" type="submit" disabled>保存分组</button>
-      </div>
-      <div class="columns">
-        <div class="card" id="personal">
-          <label><span class="dot"></span>分组名称<input id="personalName" required autocomplete="off"></label>
-          <div class="columns">
-            <label>网页字体<select id="personalFont"></select></label>
-            <label>请求语言<select id="personalLanguage"></select></label>
-          </div>
-          <details class="fingerprint" id="personalFingerprint"></details>
-          <details class="fingerprint guard" id="personalGuard"></details>
-        </div>
-        <div class="card" id="reading">
-          <label><span class="dot"></span>分组名称<input id="readingName" required autocomplete="off"></label>
-          <div class="columns">
-            <label>网页字体<select id="readingFont"></select></label>
-            <label>请求语言<select id="readingLanguage"></select></label>
-          </div>
-          <details class="fingerprint" id="readingFingerprint"></details>
-          <details class="fingerprint guard" id="readingGuard"></details>
+      <div class="row groupBar">
+        <h2>分组偏好 <span class="badge" id="groupCount"></span></h2>
+        <div class="tools">
+          <button type="button" class="link" id="cancelGroups">撤销修改</button>
+          <button type="button" id="addGroup" disabled><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>新建分组</button>
+          <button id="saveGroups" type="submit" disabled>保存分组</button>
         </div>
       </div>
+      <div class="columns" id="groupCards"></div>
+      <template id="groupTemplate">
+        <div class="card">
+          <button type="button" class="link removeGroup" hidden>删除分组</button>
+          <label><span class="dot"></span>分组名称<input data-field="Name" maxlength="32" required autocomplete="off"></label>
+          <div class="columns">
+            <label>网页字体<select data-field="Font"></select></label>
+            <label>请求语言<select data-field="Language"></select></label>
+          </div>
+          <details class="fingerprint" data-field="Fingerprint"></details>
+          <details class="fingerprint guard" data-field="Guard"></details>
+          <p class="groupWarning" hidden role="status"></p>
+        </div>
+      </template>
+      <p>可重命名两个初始分组，也可新建分组。保存后即可在站点规则、规则集和默认保护中选择。删除自建分组前，请先移除对它的引用。</p>
       <p>「指纹偏好」调整网站读到的部分信息。「防止指纹读取」支持按网站或分组固定媒体指纹，也可分别限制接口和请求。少见的组合可能让网站更容易识别你。保存后请刷新相关页面。</p>
       <details class="coverage">
         <summary>哪些信息仍可能被网站读取？</summary>
@@ -77,19 +76,29 @@
         <h2 id="zoneTitle">跟随出口时区</h2>
         <span class="badge" id="zoneState">读取中</span>
       </div>
-      <p>只覆盖所选分组的显示时区。另一组保持原设置，单站时区优先。切换节点后可立即检测，已打开的网页需刷新。</p>
+      <p>只覆盖所选分组的显示时区。其他组保持原设置，单站时区优先。切换节点后可立即检测，已打开的网页需刷新。</p>
       <div class="row zoneControls">
         <label>自动检测的分组<select id="zoneGroup" disabled autocomplete="off"></select></label>
         <button class="primary" id="zoneSave" disabled>保存并检测</button>
         <button id="zoneCheck" hidden>立即检测</button>
       </div>
       <div id="zoneDetails" hidden>
-        <p>开启后会在保存、浏览器启动、扩展更新及每 5 分钟访问下方服务。服务可看到连接 IP，扩展不发送浏览网址、规则或 Cookie，不保存 IP。请让检测服务与目标网站使用同一出口。</p>
-        <label>检测地址<input type="url" id="zoneUrl" autocomplete="off" spellcheck="false" dir="ltr"></label>
-        <p>可使用自建 HTTPS 服务，返回纯文本时区名，例如 Asia/Tokyo。失败时沿用上次结果，首次失败使用分组固定值，未指定时用 UTC。</p>
+        <p>推荐使用自己的检测服务。<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/MoeTwT/MoeMask/tree/main/worker" target="_blank" rel="noopener noreferrer">部署到 Cloudflare ↗</a> 后，把返回时区名的 HTTPS 地址粘贴到下方。请确保它和目标网站使用同一出口。</p>
+        <label>检测地址 · 每行一个，最多 4 个不同主机<textarea rows="3" id="zoneUrl" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://your-worker.example.org/"></textarea></label>
+        <p>保存后立即检测，之后约每 30 分钟轮流查询一家。服务能看到连接 IP，扩展不发送浏览网址、规则或 Cookie。支持纯文本时区名和含 timezone 的 JSON。检测失败时沿用上次结果，暂无结果时用分组时区或 UTC。</p>
       </div>
       <p id="zoneLast" hidden></p>
       <p id="zoneMessage" role="status"></p>
+    </section>
+    <section class="card" id="startupGuide" hidden>
+      <h2>Chrome 启动页</h2>
+      <p>冷启动时直接打开或恢复网站，首个请求和页面脚本可能早于扩展规则生效。建议在 Chrome「设置 → 启动时 → 打开特定网页」中，只添加下面的本地地址。等核验结束后，再从启动页输入网址。</p>
+      <div class="tools">
+        <input id="startupAddress" aria-label="本地启动页地址" dir="ltr" readonly>
+        <button id="copyStartup">复制地址</button>
+        <a id="startupLink" target="_blank" rel="noopener noreferrer">试用启动页</a>
+      </div>
+      <p id="startupMessage" role="status"></p>
     </section>
     <section id="fallback" class="card" aria-labelledby="fallbackTitle">
       <div class="row">

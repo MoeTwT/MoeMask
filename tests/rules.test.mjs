@@ -217,3 +217,28 @@ test('template defaults never inherit personal identity or allow imported defaul
   assert.equal(lookup('example.org', MoeRules.fallback('personal')).ua, 'firefox');
   assert.equal(lookup('example.org', MoeRules.fallback('reading')).font, 'serif');
 });
+
+test('custom group IDs survive config round trips and cannot collide with templates or object keys', () => {
+  const config = defaults();
+  const id = 'g_' + 'f'.repeat(32);
+  config.groups[id] = {...config.groups.personal, name:'工作', canvas:'group', cpu:'4'};
+  config.rules = [exact('custom.test', id)];
+  const clean = validate(JSON.parse(JSON.stringify(config)));
+  assert.deepEqual(clean, config);
+  assert.equal(resolve(clean, 'custom.test').cpu, '4');
+  assert.equal(MoeRules.canRotate(id, clean.groups), true);
+  assert.equal(MoeRules.fallbackLabel(id, clean.groups), '跟随分组 · 工作');
+  assert.equal(MoeRules.fallback(id, defaults().groups), null);
+  assert.deepEqual(MoeRules.groupUsage(id, {config, fallback:id, domainLists:[{group:id}], exitZone:{group:id}}),
+    ['站点规则', '域名规则集', '默认保护', '出口时区']);
+  assert.throws(() => validate({...config, groups:defaults().groups}));
+  for (const bad of ['__proto__', 'constructor', 'site', 'native', 'strict', 'rule', id + '-extra']) {
+    assert.throws(() => validate({...config, groups:{...config.groups, [bad]:config.groups[id]}}));
+  }
+  for (let i = 0; i < MoeRules.maxGroups - 3; i++) {
+    config.groups['g_' + i.toString(16).padStart(32,'0')] = {...config.groups.personal, name:'Example ' + i};
+  }
+  assert.doesNotThrow(() => validate(config));
+  config.groups['g_' + 'a'.repeat(32)] = config.groups.personal;
+  assert.throws(() => validate(config), /32/);
+});

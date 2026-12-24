@@ -4,7 +4,8 @@
   const {api, $, node, notice, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
   const {fingerprintLabels, fingerprintKeys, hasOverrides, describe} = MoeUI;
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
-  const groups = ['personal', 'reading'];
+  const cards = $('groupCards');
+  const builtins = MoeRules.defaults().groups;
   let config;
   let editing;
 
@@ -22,7 +23,7 @@
       const value = $(field(id, key)).value;
       if (value === 'inherit') continue;
       // Preserve omitted keys when saving unrelated edits in older configurations.
-      if (id !== 'rule' && !value && !Object.hasOwn(config.groups[id], key)) continue;
+      if (id !== 'rule' && !value && !Object.hasOwn(config.groups[id] ?? {}, key)) continue;
       result[key] = value;
     }
     return result;
@@ -99,6 +100,21 @@
       box, node('p', '内存需浏览器支持，时区只影响部分时间显示。可在下方设置嵌入页面的保护范围。'));
   }
 
+  const startup = api.runtime.getURL('startup.html');
+  if (startup.startsWith('chrome-extension://')) {
+    $('startupGuide').hidden = false;
+    $('startupLink').href = $('startupAddress').value = startup;
+    $('copyStartup').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(startup);
+        $('startupMessage').textContent = '地址已复制。请在 Chrome 的启动设置中粘贴。';
+      } catch {
+        $('startupAddress').select();
+        $('startupMessage').textContent = '已选中地址，请手动复制。';
+      }
+    };
+  }
+
   $('check').onclick = () => run(() => api.tabs.create({url: api.runtime.getURL('check.html')}));
 
   const guardNotes = {
@@ -171,31 +187,102 @@
     }
   }
 
-  for (const id of groups) {
-    $(id + 'Name').maxLength = 32;
+  createFingerprint('rule');
+  createGuard('rule');
+  choices($('ruleFont'), {inherit: '跟随分组', ...MoeRules.fonts});
+  choices($('ruleLanguage'), {inherit: '跟随分组', ...MoeRules.languages});
+
+  function countGroups() {
+    const count = cards.childElementCount;
+    $('groupCount').textContent = count + ' / ' + MoeRules.maxGroups;
+    $('addGroup').disabled = count >= MoeRules.maxGroups;
+  }
+
+  function removeCard(card) {
+    MoeTemplates.uninstall(card.id);
+    card.remove();
+  }
+
+  async function removeGroup(card) {
+    const id = card.id;
+    const warning = card.querySelector('.groupWarning');
+    if (config.groups[id]) {
+      const stored = await api.storage.local.get(['domainLists', 'fallback', 'exitZone']);
+      const references = MoeRules.groupUsage(id, {config, ...stored});
+      if (references.length) {
+        notice('此分组仍用于' + references.join('、') + '。请先改用其他分组，再删除。', true, warning);
+        return;
+      }
+    }
+    if (!confirm('删除「' + ($(id + 'Name').value.trim() || '新分组') + '」？点击「保存分组」后生效。')) return;
+    removeCard(card);
+    countGroups();
+    $('saveGroups').disabled = false;
+    $('addGroup').focus();
+  }
+
+  // Unsaved cards only exist in the form. Rules and global settings always
+  // select from the saved configuration, even during a group edit.
+  function createCard(id) {
+    const card = $('groupTemplate').content.firstElementChild.cloneNode(true);
+    card.id = id;
+    for (const element of card.querySelectorAll('[data-field]')) element.id = id + element.dataset.field;
+    if (!Object.hasOwn(builtins, id)) {
+      const remove = card.querySelector('.removeGroup');
+      remove.hidden = false;
+      remove.onclick = () => run(() => removeGroup(card), card.querySelector('.groupWarning'));
+    }
+    cards.append(card);
     choices($(id + 'Font'), MoeRules.fonts);
     choices($(id + 'Language'), MoeRules.languages);
     createFingerprint(id);
     createGuard(id);
     MoeTemplates.install(id, fillGuard);
   }
-  createFingerprint('rule');
-  createGuard('rule');
-  choices($('ruleFont'), {inherit: '跟随分组', ...MoeRules.fonts});
-  choices($('ruleLanguage'), {inherit: '跟随分组', ...MoeRules.languages});
+
+  function fillGroup(id, group) {
+    $(id + 'Name').value = group.name;
+    $(id + 'Font').value = group.font;
+    $(id + 'Language').value = group.language;
+    fillFingerprint(id, group);
+    fillGuard(id, group);
+    MoeTemplates.reset(id);
+    $(id).querySelector('.groupWarning').hidden = true;
+  }
 
   function showGroups() {
-    for (const id of groups) {
-      const group = config.groups[id];
-      $(id + 'Name').value = group.name;
-      $(id + 'Font').value = group.font;
-      $(id + 'Language').value = group.language;
-      fillFingerprint(id, group);
-      fillGuard(id, group);
-      MoeTemplates.reset(id);
+    for (const card of [...cards.children]) {
+      if (!config.groups[card.id]) removeCard(card);
     }
+    for (const [id, group] of Object.entries(config.groups)) {
+      if (!$(id)) createCard(id);
+      fillGroup(id, group);
+    }
+    countGroups();
     $('saveGroups').disabled = true;
   }
+
+  $('addGroup').onclick = () => {
+    if (cards.childElementCount >= MoeRules.maxGroups) return;
+    const id = 'g_' + crypto.randomUUID().replaceAll('-', '');
+    const names = new Set([...cards.children].map(card => $(card.id + 'Name').value.trim()));
+    let index = 1;
+    while (names.has('新分组 ' + index)) index++;
+    createCard(id);
+    fillGroup(id, {name: '新分组 ' + index, font: '', language: ''});
+    countGroups();
+    $('saveGroups').disabled = false;
+    $(id).scrollIntoView({block: 'center'});
+    $(id + 'Name').focus();
+    $(id + 'Name').select();
+  };
+
+  $('cancelGroups').onclick = () => run(async () => {
+    if (!confirm('撤销尚未保存的所有分组修改？')) return;
+    config = await read();
+    showGroups();
+    await showRules();
+  });
 
   function action(id, label, handler) {
     const button = node('button', label, 'link');
@@ -262,7 +349,7 @@
     const [{origins = []}, current, {domainLists = [], tracking, fallback, exitZone}] = await Promise.all([
       api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'fallback', 'exitZone']),
     ]);
-    const items = MoeLists.validateSaved(domainLists);
+    const items = MoeLists.validateSaved(domainLists, current.groups);
     const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled, fallback);
     const selected = MoeExitZone.selection(exitZone);
     if (selected) deps.push({label:'出口时区检测', origins:selected.origins});
@@ -296,7 +383,7 @@
   const fallbackMessage = $('fallbackMessage'), interval = $('fallbackRotation');
   choices(interval, {0: '不轮换', ...Object.fromEntries(MoeRules.rotationDays.map(days =>
     [days, MoeRules.rotationLabel(days)]))});
-  const fallbackModes = ['native', 'personal', 'reading', 'site', 'strict'];
+  let fallbackModes = [];
   let savedMode, savedGroups, savedRotation, allGranted, saving = false, revision = 0;
   let nextTimer;
   function rotationPreview(selected, group) {
@@ -367,6 +454,7 @@
     savedRotation = schedule;
     savedMode = fallback;
     savedGroups = current.groups;
+    fallbackModes = ['native', ...Object.keys(savedGroups), 'site', 'strict'];
     allGranted = granted;
     choices(mode, Object.fromEntries(fallbackModes.map(key => [key, MoeRules.fallbackLabel(key, savedGroups)])));
     mode.value = fallbackModes.includes(selected) ? selected : 'native';
@@ -401,6 +489,9 @@
           throw Error('未获得全站访问权限，设置保持原样。');
         }
         if (!await api.permissions.contains({origins: MoeLists.all})) throw Error('全站权限已变化，请重试。');
+      }
+      if (MoeRules.isGroup(next) && !MoeRules.isGroup(next, (await read()).groups)) {
+        throw Error('分组已变动，请重新选择。');
       }
       const old = await api.storage.local.get(['fallback', 'fallbackRotation']);
       if ((old.fallback ?? 'native') !== savedMode ||
@@ -510,7 +601,8 @@
   }
   api.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback || changes.fallbackRotation ||
-        changes.exitZone?.newValue?.url !== changes.exitZone?.oldValue?.url)) invalidate();
+        changes.exitZone?.newValue?.url !== changes.exitZone?.oldValue?.url ||
+        JSON.stringify(changes.exitZone?.newValue?.urls) !== JSON.stringify(changes.exitZone?.oldValue?.urls))) invalidate();
   });
 
   async function refresh(message) {
@@ -548,8 +640,8 @@
     event.preventDefault();
     if (!MoeTemplates.confirmSave()) return;
     run(() => {
-      const next = structuredClone(config);
-      for (const id of groups) {
+      const next = {...config, groups: {}};
+      for (const {id} of cards.children) {
         next.groups[id] = {
           name: $(id + 'Name').value, font: $(id + 'Font').value, language: $(id + 'Language').value,
           ...readFields(id, fingerprintKeys), ...readFields(id, guardKeys),
@@ -586,7 +678,7 @@
     $('ruleHost').value = rule?.host ?? '';
     $('ruleMatch').value = rule?.match ?? 'exact';
     choices($('ruleGroup'), {
-      personal: config.groups.personal.name, reading: config.groups.reading.name, native: '原生'
+      ...Object.fromEntries(Object.entries(config.groups).map(([id, group]) => [id, group.name])), native: '原生'
     });
     $('ruleGroup').value = rule?.group ?? 'personal';
     $('ruleFont').value = rule?.font ?? 'inherit';
@@ -649,7 +741,7 @@
       throw new Error('无法解析文件，请选择有效的 JSON 配置。');
     }
     const next = MoeRules.validate(value);
-    if (!confirm('导入 ' + next.rules.length + ' 条规则并覆盖当前分组和规则？\n已授权站点的规则将立即启用，其他站点需要逐条授权。默认保护如跟随分组，也将采用导入后的偏好。')) return;
+    if (!confirm('导入 ' + Object.keys(next.groups).length + ' 个分组和 ' + next.rules.length + ' 条规则并覆盖当前分组和规则（含未保存的修改）？\n已授权站点的规则将立即启用，其他站点需要逐条授权。默认保护如跟随分组，也将采用导入后的偏好。')) return;
     await commit(next, true);
   });
 

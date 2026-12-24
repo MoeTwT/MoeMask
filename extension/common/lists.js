@@ -169,7 +169,7 @@ globalThis.MoeLists = (() => {
     });
   }
 
-  function validate(items, previouslyValidated = []) {
+  function validate(items, previouslyValidated = [], groups = MoeRules.defaults().groups) {
     // Only reuse entries already checked in this session. Always
     // recheck names, quotas, groups and permissions, even on a cache hit.
     const checked = new Map(previouslyValidated.map(item => [item.compiled ?? item.text, item]));
@@ -178,7 +178,7 @@ globalThis.MoeLists = (() => {
     const names = new Set();
     return items.map(item => {
       if (!item || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 100 ||
-          names.has(item.name) || !['personal', 'reading'].includes(item.group)) {
+          names.has(item.name) || !MoeRules.isGroup(item.group, groups)) {
         throw Error('规则集名称、分组或内容无效。');
       }
       const {name, group, text, compiled} = item;
@@ -208,8 +208,8 @@ globalThis.MoeLists = (() => {
   // Options and the permission panel read the same saved data. Share decoded
   // payloads in this page only, never permission decisions or pending imports.
   let savedItems = [];
-  function validateSaved(rows) {
-    savedItems = validate(rows, savedItems);
+  function validateSaved(rows, groups) {
+    savedItems = validate(rows, savedItems, groups);
     return savedItems;
   }
 

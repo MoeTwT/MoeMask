@@ -91,8 +91,11 @@ test('hold only top-level GET with a script, preserving nested exceptions and cu
 test('private startup page never reopens non-web URLs, framed URLs or failed protection', async () => {
   const source = readFileSync(new URL('../extension/chrome/startup.js', import.meta.url), 'utf8');
   const target = 'https://example.org/a?q=1%20x#anchor';
-  for (const [url, state, frame] of [[target, {protection:'normal'}, false],
-    [target, {protection:'failed'}, false], [target, {recovered:true}, false],
+  for (const [url, state, frame, allowed] of [[target, {protection:'normal'}, false, true],
+    [target, {protection:'partial', fallbackPending:true}, false, true],
+    [target, {protection:'partial', recovered:true}, false],
+    [target, {protection:'partial', error:'failed'}, false],
+    [target, {protection:'failed'}, false], [target, {}, false], [target, {recovered:true}, false],
     ['javascript:void(0)', {}, false], ['https://user:pass@example.org/', {}, false], [target, {}, true]]) {
     const window = {}, visited = [];
     vm.runInNewContext(source, {window, top:frame ? {} : window, URL,
@@ -100,6 +103,49 @@ test('private startup page never reopens non-web URLs, framed URLs or failed pro
       location:{hash:'#' + url, replace:href => visited.push(href)},
       chrome:{runtime:{sendMessage:async () => state}}});
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(visited, state.protection === 'normal' ? [target] : []);
+    assert.deepEqual(visited, allowed ? [target] : []);
   }
+});
+
+test('manual startup waits for a normal state and rechecks without sending the destination', async () => {
+  const source = readFileSync(new URL('../extension/chrome/startup.js', import.meta.url), 'utf8');
+  const window = {}, messages = [], visited = [];
+  const elements = Object.fromEntries(
+    ['status','address','launch','error','retry','settings','hint'].map(id => [id, {hidden:true, focus() {}}]));
+  const normal = {protection:'normal'};
+  let state = normal;
+  vm.runInNewContext(source, {window, top:window, URL,
+    document:{getElementById:id => elements[id]},
+    location:{hash:'', replace:href => visited.push(href)},
+    chrome:{runtime:{sendMessage:async message => {
+      messages.push(JSON.parse(JSON.stringify(message)));
+      return state;
+    }}}});
+  const submit = value => {
+    elements.address.value = value;
+    return elements.launch.onsubmit({preventDefault() {}});
+  };
+  assert.ok(elements.launch.hidden);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements.launch.hidden, false);
+  assert.equal(visited.length, 0);
+  for (const input of ['example.org', 'javascript:alert(0)', 'file:///tmp/x', 'https://x@y/', 'http://:p@x/']) {
+    await submit(input);
+    assert.equal(elements.error.hidden, false);
+  }
+  assert.deepEqual(messages, [{type:'status'}]);
+  const target = 'https://example.org/a?key=abc#section';
+  for (state of [null, {}, {protection:'idle'}, {protection:'partial'}, {...normal, fallbackPending:true},
+    {...normal, error:'error'}, {...normal, recovered:true}]) {
+    await submit(target);
+    assert.ok(elements.launch.hidden);
+    assert.equal(elements.retry.hidden, false);
+    assert.equal(visited.length, 0);
+    state = normal;
+    await elements.retry.onclick();
+    assert.equal(elements.launch.hidden, false);
+  }
+  await submit(target);
+  assert.deepEqual(visited, [target]);
+  assert.deepEqual(messages.slice(1), Array(messages.length - 1).fill({type:'refresh'}));
 });
