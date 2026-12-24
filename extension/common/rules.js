@@ -211,6 +211,25 @@
       {...fixed, hints: 'block', workers: 'block', frames: 'block', resources: 'same'};
   }
 
+  const rotationDays = Object.freeze([1, 3, 7]);
+  function rotation(value) {
+    if (!rotationDays.includes(value?.days) || !Number.isSafeInteger(value.start) ||
+        value.start <= 0 || value.start > 8640000000000000) return null;
+    return {days:value.days, start:value.start};
+  }
+
+  function canRotate(mode, groups) {
+    const rule = fallback(mode);
+    return Boolean(rule && ['canvas', 'webgl', 'audio'].some(field =>
+      ['site', 'group'].includes(rule[field] ?? groups[rule.group][field])));
+  }
+
+  const rotationLabel = days => days === 1 ? '每 24 小时' : '每 ' + days + ' 天';
+  function nextRotation({days, start}, now = Date.now()) {
+    const period = days * 86400000;
+    return start + (Math.floor((now - start) / period) + 1) * period;
+  }
+
   function fallbackLabel(mode, groups) {
     if (mode === 'site') return '按网站固定媒体指纹';
     if (mode === 'strict') return '严格保护';
@@ -260,6 +279,7 @@
   }
 
   globalThis.MoeRules = Object.freeze({
+    rotationDays, rotation, canRotate, rotationLabel, nextRotation,
     defaults, normalizeHost, validate, resolve, resolver, fallback, fallbackLabel, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
   });
 })();

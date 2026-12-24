@@ -109,7 +109,8 @@ globalThis.MoeCheck = (() => {
     const group = profile.group === 'native' ? '原生' : config.groups[profile.group].name;
     return {profile, expected, summary: [
       ['配置目标', profile.rule?.match === 'default' ?
-        '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) :
+        '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) +
+          (state.rotationDays ? ' · 媒体指纹' + MoeRules.rotationLabel(state.rotationDays) + '轮换' : '') :
         group + (profile.rule?.match === 'list' ? ' · 规则集' : '')],
       ['规则状态', registration],
       ['请求头预期', headers.join(' · ') || '保留原生值'],

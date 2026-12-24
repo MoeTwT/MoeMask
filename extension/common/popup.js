@@ -101,6 +101,7 @@
       '原生' : state.error ? '需检查' : '已授权';
     $('ruleHint').textContent = defaultPending ? '默认保护已暂停，请在设置中重新授权。' :
       isDefault ? '默认保护 · ' + MoeRules.fallbackLabel(state.fallback, config.groups) +
+          (state.rotationDays ? ' · 媒体指纹' + MoeRules.rotationLabel(state.rotationDays) + '轮换' : '') +
         '。选择下方选项可为本站添加精确规则。' :
       !rule ? '未匹配规则。选择分组可为此主机添加规则。' :
       rule.match === 'list' ? '规则集 · ' + source.name :

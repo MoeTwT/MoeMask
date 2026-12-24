@@ -321,7 +321,7 @@ dialog::backdrop { background: #1e1b3652; }
 #fallback .fallbackControls { align-items: flex-end; margin-top: 12px; }
 #fallback .fallbackControls label { flex: 1 1 260px; min-width: 0; }
 #fallbackState { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
-#fallbackHint, #fallbackMessage { color: var(--accent); }
+#fallbackHint, #fallbackMessage, #rotationNext { color: var(--accent); }
 #fallbackMessage:empty { display: none; }
 #fallbackMessage.error { color: #a53947; }
 

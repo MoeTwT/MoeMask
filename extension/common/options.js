@@ -293,9 +293,44 @@
 
   // The default applies independently of imported groups and rule files.
   const mode = $('fallbackMode'), applyDefault = $('saveFallback');
-  const fallbackMessage = $('fallbackMessage');
+  const fallbackMessage = $('fallbackMessage'), interval = $('fallbackRotation');
+  choices(interval, {0: '不轮换', ...Object.fromEntries(MoeRules.rotationDays.map(days =>
+    [days, MoeRules.rotationLabel(days)]))});
   const fallbackModes = ['native', 'personal', 'reading', 'site', 'strict'];
-  let savedMode, savedGroups, allGranted, saving = false, revision = 0;
+  let savedMode, savedGroups, savedRotation, allGranted, saving = false, revision = 0;
+  let nextTimer;
+  function rotationPreview(selected, group) {
+    clearTimeout(nextTimer);
+    const allowed = MoeRules.canRotate(selected, savedGroups);
+    // A group can temporarily lose all fixed media choices. Restore its
+    // saved interval when a choice is added again, even in this same tab.
+    if (allowed && interval.disabled && selected === savedMode && savedRotation) {
+      interval.value = String(savedRotation.days);
+    }
+    interval.disabled = saving || !allowed;
+    if (!allowed) interval.value = '0';
+    const days = Number(interval.value);
+    const same = selected === savedMode && days === (savedRotation?.days ?? 0);
+    const hint = $('rotationHint'), next = $('rotationNext');
+    next.hidden = true;
+    if (!allowed) {
+      hint.textContent = group ? '此分组没有固定的媒体指纹。请先在「防止指纹读取」中将至少一项设为按网站或分组固定。' :
+        '选择「按网站固定媒体指纹」或「严格保护」可启用轮换。';
+    } else if (!days) {
+      hint.textContent = '仅轮换默认保护中设为固定的 Canvas、WebGL 和音频读数。关闭轮换会恢复原来的固定值。';
+    } else {
+      hint.textContent = '只改变未匹配网站的固定媒体读数。单站规则、规则集、UA 和时区保持原设置。已打开的页面刷新后生效。';
+      if (!same) hint.textContent += '保存后立即启用新指纹，并从保存时开始计时。';
+      else if (allGranted) {
+        const when = MoeRules.nextRotation(savedRotation);
+        next.textContent = '下次轮换 · ' + new Date(when).toLocaleString();
+        next.hidden = false;
+        nextTimer = setTimeout(() => rotationPreview(mode.value, savedGroups[mode.value]),
+          Math.max(1000, when - Date.now() + 100));
+      }
+    }
+    return same;
+  }
 
   function previewDefault() {
     const selected = mode.value;
@@ -311,19 +346,25 @@
           '指纹偏好 ' + describe(group).count + ' 项', guardSummary(group)].join(' · ') :
       hints[selected];
     const grantNeeded = selected !== 'native' && !allGranted;
-    const retry = selected === savedMode && selected !== 'native';
+    const retry = rotationPreview(selected, group) && selected !== 'native';
     applyDefault.textContent = grantNeeded ? '授权并保存' : retry ? '重新应用' : '保存默认保护';
     applyDefault.disabled = saving || (selected === 'native' && savedMode === 'native');
   }
 
   async function showFallback() {
     const token = ++revision;
-    const [{fallback = 'native'}, current, granted] = await Promise.all([
-      api.storage.local.get('fallback'), read(), api.permissions.contains({origins: MoeLists.all}),
+    const [{fallback = 'native', fallbackRotation}, current, granted] = await Promise.all([
+      api.storage.local.get(['fallback', 'fallbackRotation']), read(), api.permissions.contains({origins: MoeLists.all}),
     ]);
     if (revision !== token || saving) return;
-    const selected = savedMode === fallback ? mode.value : fallback;
-    if (savedMode !== fallback && !mode.disabled) fallbackMessage.textContent = '';
+    const schedule = MoeRules.rotation(fallbackRotation);
+    const same = savedMode === fallback && JSON.stringify(schedule) === JSON.stringify(savedRotation);
+    const selected = same ? mode.value : fallback;
+    if (!same) {
+      interval.value = String(schedule?.days ?? 0);
+      if (!mode.disabled) fallbackMessage.textContent = '';
+    }
+    savedRotation = schedule;
     savedMode = fallback;
     savedGroups = current.groups;
     allGranted = granted;
@@ -339,7 +380,7 @@
     previewDefault();
   }
 
-  mode.onchange = () => {
+  mode.onchange = interval.onchange = () => {
     fallbackMessage.textContent = '';
     previewDefault();
   };
@@ -347,7 +388,9 @@
   applyDefault.onclick = () => run(async () => {
     if (saving || !fallbackModes.includes(mode.value)) return;
     const next = mode.value;
-    saving = mode.disabled = applyDefault.disabled = true;
+    const days = Number(interval.value);
+    clearTimeout(nextTimer);
+    saving = mode.disabled = interval.disabled = applyDefault.disabled = true;
     ++revision;
     fallbackMessage.textContent = '';
     try {
@@ -359,10 +402,15 @@
         }
         if (!await api.permissions.contains({origins: MoeLists.all})) throw Error('全站权限已变化，请重试。');
       }
-      if (((await api.storage.local.get('fallback')).fallback ?? 'native') !== savedMode) {
+      const old = await api.storage.local.get(['fallback', 'fallbackRotation']);
+      if ((old.fallback ?? 'native') !== savedMode ||
+          JSON.stringify(MoeRules.rotation(old.fallbackRotation)) !== JSON.stringify(savedRotation)) {
         throw Error('其他页面已修改默认保护，请重新选择。');
       }
-      await api.storage.local.set({fallback: next});
+      const keep = next === savedMode && savedRotation?.days === days;
+      const fallbackRotation = days && MoeRules.canRotate(next, savedGroups) ?
+        (keep ? savedRotation : MoeRules.rotation({days, start: Date.now()})) : null;
+      await api.storage.local.set({fallback: next, fallbackRotation});
       const state = await sync('refresh');
       if (state.error) throw Error(state.error);
       if (state.fallbackPending) throw Error('默认保护仍缺少全站访问权限，请核对后重试。');
@@ -461,7 +509,7 @@
     change.addListener(invalidate);
   }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback ||
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback || changes.fallbackRotation ||
         changes.exitZone?.newValue?.url !== changes.exitZone?.oldValue?.url)) invalidate();
   });
 

@@ -49,7 +49,7 @@ function setup(firefox = false, fast = false) {
       setBadgeText({text}) { api.badge = text; }, setBadgeBackgroundColor() {}, setTitle() {},
     },
     storage: {local: {
-      get: async () => ({config: api.config, domainLists: api.domainLists, fallback: api.fallback, mediaKey: api.mediaKey,
+      get: async () => ({config: api.config, domainLists: api.domainLists, fallback: api.fallback, fallbackRotation: api.fallbackRotation, mediaKey: api.mediaKey,
         verifiedProfiles: api.verifiedProfiles, rtcIntent: api.rtcIntent, tracking: api.tracking}),
       set: async data => Object.assign(api, structuredClone(data)),
     }, onChanged: event()},
@@ -592,3 +592,47 @@ test('large-list startup reuses only verified browser state and repairs missing 
   assert.equal(api.registered.size, 0);
   assert.equal(api.installed.length, 0);
 });
+
+
+for (const firefox of [false, true]) {
+  test((firefox ? 'Firefox' : 'Chrome') + ' rotates only unmatched pages across restarts and permission changes', async () => {
+    const {api, send, restart, tab} = setup(firefox);
+    api.config.groups.reading.canvas = 'site';
+    api.config.groups.reading.audio = 'group';
+    api.fallback = 'reading';
+    api.domainLists = [{name:'test.list', group:'reading', text:'+.listed.test'}];
+    const state = () => send('status', {tabId:1});
+    const setSchedule = value => {
+      api.fallbackRotation = value;
+      api.storage.onChanged.fire({fallbackRotation:{}}, 'local');
+    };
+    tab.url = 'https://unknown.test/';
+    assert.equal((await state()).rotationDays, undefined);
+    const original = api.registered.get('moe-default').js.join();
+    const manual = api.registered.get('moe-0').js.join();
+    setSchedule({days:3, start:1234567890});
+    assert.equal((await state()).rotationDays, 3);
+    const rotating = api.registered.get('moe-default').js.join();
+    assert.notEqual(rotating, original);
+    assert.match(rotating, /rotate-3-site-group/);
+    assert.equal(api.registered.get('moe-0').js.join(), manual);
+    const list = [...api.registered.values()].find(s => s.id.startsWith('moe-list-'));
+    assert.equal(list.js.join(), original);
+    assert.ok(api.registered.get('moe-default').excludeMatches.includes('*://*.listed.test/*'));
+    tab.url = 'https://listed.test/';
+    assert.equal((await state()).rotationDays, undefined);
+    tab.url = 'https://unknown.test/';
+    restart();
+    assert.equal((await state()).rotationDays, 3);
+    assert.equal(api.registered.get('moe-default').js.join(), rotating);
+    api.hosts = false;
+    assert.equal((await send('refresh', {tabId:1})).rotationDays, undefined);
+    assert.ok(!api.registered.has('moe-default'));
+    api.hosts = true;
+    await send('refresh');
+    assert.equal(api.registered.get('moe-default').js.join(), rotating);
+    setSchedule(null);
+    assert.equal((await send('refresh', {tabId:1})).rotationDays, undefined);
+    assert.equal(api.registered.get('moe-default').js.join(), original);
+  });
+}

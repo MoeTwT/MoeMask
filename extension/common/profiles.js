@@ -27,13 +27,20 @@ globalThis.MoeProfiles = (() => {
         result.push({field, value, path: file(field, value)});
       }
     }
-    for (const scope of fixedScopes) {
+    for (const days of MoeRules.rotationDays) {
+      for (const scopes of [['site'], ['group'], fixedScopes]) {
+        const path = file('rotate', days + '-' + scopes.join('-'));
+        result.push({field: 'rotate', value: {days, scopes}, path});
+      }
+    }
+    for (const scope of [...fixedScopes, 'phase']) {
       for (let index = 0; index < 8; index++) {
         for (let digit = 0; digit < 16; digit++) {
           const path = file('seed', scope + '-' + index + '-' + digit);
           result.push({field: 'seed', value: {scope, index, digit}, path});
         }
       }
+      if (scope === 'phase') continue;
       for (let mask = 1; mask < 1 << media.length; mask++) {
         const handlers = media.filter((_, i) => mask & (1 << i));
         result.push({field: 'fixed', value: scope, handlers, path: file('fixed', scope + '-' + mask)});
@@ -51,7 +58,10 @@ globalThis.MoeProfiles = (() => {
       // Keep existing per-host values stable when a list is added or removed.
       const match = rule.match === 'default' ? 'list' : rule.match;
       const label = scope === 'group' ? 'group/' + rule.group : 'site/' + match + '/' + rule.host;
-      return {scope, mask, label};
+      // A rotating default must never share seed material with an explicit
+      // list or a manually selected member of the same group.
+      const cycle = rule.match === 'default' && rule.rotation;
+      return {scope, mask, label: cycle ? 'default/' + cycle.days + '/' + cycle.start + '/' + label : label};
     }).filter(item => item.mask);
   }
 
@@ -105,12 +115,23 @@ globalThis.MoeProfiles = (() => {
         result.js.push(file('zone', prefs.timezone), 'profiles/zone-apply.js');
       } else if (prefs[field] && !fixedScopes.includes(prefs[field])) result.js.push(file(field, prefs[field]));
     }
-    for (const {scope, mask, label} of fixedChoices(config, rule)) {
-      const seed = seeds.get(label);
+    const choices = fixedChoices(config, rule);
+    function appendValue(scope, seed) {
       if (!Number.isInteger(seed)) throw new Error('缺少本地媒体指纹设置。');
       for (let i = 0; i < 8; i++) {
         result.js.push(file('seed', scope + '-' + i + '-' + ((seed >>> (28 - 4 * i)) & 15)));
       }
+    }
+    const rotation = rule.match === 'default' && rule.rotation;
+    if (choices.length && rotation) {
+      for (const {scope, label} of choices) appendValue(scope, seeds.get(label));
+      const {days, start} = rotation;
+      // Only the phase within one interval is needed by the persistent script.
+      appendValue('phase', start % (days * 86400000));
+      result.js.push(file('rotate', days + '-' + choices.map(c => c.scope).join('-')));
+    }
+    for (const {scope, mask, label} of choices) {
+      if (!rotation) appendValue(scope, seeds.get(label));
       result.js.push(file('fixed', scope + '-' + mask));
     }
     return result;

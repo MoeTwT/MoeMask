@@ -281,7 +281,8 @@ def media_sample(driver):
         if (first !== pixels() || encoded !== canvas.toDataURL() ||
             sound !== buffer.getChannelData(0).join(',')) throw Error('Unstable read');
         if (Object.hasOwn(window, Symbol.for('MoeMask.site')) ||
-            Object.hasOwn(window, Symbol.for('MoeMask.group'))) throw Error('Unfinished registration');
+            Object.hasOwn(window, Symbol.for('MoeMask.group')) ||
+            Object.hasOwn(window, Symbol.for('MoeMask.phase'))) throw Error('Unfinished registration');
         done({first, encoded, sound, gpu});
       })().catch(error => done({error: String(error)}));
     """)
@@ -587,15 +588,22 @@ def check_fallback(driver, url, server):
     driver.switch_to.new_window('tab')
     site = driver.current_window_handle
 
-    def configure(mode):
+    def configure(mode, days=0):
         driver.switch_to.window(settings)
         driver.find_element('css selector', f'#fallbackMode option[value="{mode}"]').click()
+        if mode in ('site', 'strict'):
+            assert element('fallbackRotation').is_enabled()
+            driver.find_element('css selector', f'#fallbackRotation option[value="{days}"]').click()
+        else:
+            assert not element('fallbackRotation').is_enabled()
         wait.until(lambda d: element('saveFallback').is_enabled())
         element('saveFallback').click()
         wait.until(lambda d: element('fallbackMode').is_enabled() and element('fallbackMessage').text)
         expected = '已关闭默认保护' if mode == 'native' else '默认保护已保存'
         assert expected in element('fallbackMessage').text, (mode, element('fallbackMessage').text)
         assert element('fallbackMode').get_attribute('value') == mode
+        assert element('fallbackRotation').get_attribute('value') == str(days)
+        assert element('rotationNext').is_displayed() == bool(days)
         driver.switch_to.window(site)
 
     def visit(host):
@@ -635,7 +643,20 @@ def check_fallback(driver, url, server):
     protected = media_sample(driver)
     driver.refresh()
     assert media_sample(driver)['first'] == protected['first']
-    configure('strict')
+    configure('site', 1)
+    assert visit('fresh.test') == native
+    rotating = media_sample(driver)
+    for key in ('first', 'sound'):
+        assert rotating[key] != protected[key], ('rotation not applied', key)
+    configure('site', 1)
+    driver.refresh()
+    assert media_sample(driver) == rotating
+    assert visit('portal.test') == native
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    configure('site', 0)
+    assert visit('fresh.test') == native
+    assert media_sample(driver) == protected
+    configure('strict', 7)
     assert visit('fresh.test') == native
     assert driver.execute_script('return window.guards.worker') == 'SecurityError'
     configure('native')

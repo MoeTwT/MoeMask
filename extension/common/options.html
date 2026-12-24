@@ -99,9 +99,12 @@
       <p>用于未匹配手动规则和域名规则集的网站。在扩展弹窗选择「原生」可为本站添加例外。全局 WebRTC 和第三方拦截单独管理。</p>
       <div class="row fallbackControls">
         <label>未匹配的网站<select id="fallbackMode" autocomplete="off" aria-describedby="fallbackHint" disabled></select></label>
+        <label>媒体指纹轮换<select id="fallbackRotation" autocomplete="off" aria-describedby="rotationHint" disabled></select></label>
         <button class="primary" id="saveFallback" disabled>保存默认保护</button>
       </div>
       <p id="fallbackHint" aria-live="polite"></p>
+      <p id="rotationHint" aria-live="polite"></p>
+      <p id="rotationNext" hidden></p>
       <p>启用需授予所有 HTTP 和 HTTPS 网站权限，可能同时激活其他待授权规则。撤回权限将暂停默认保护，重新授权后自动恢复。关闭后可检查并收回多余权限。</p>
       <p id="fallbackMessage" role="status"></p>
     </section>

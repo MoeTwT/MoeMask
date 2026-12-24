@@ -125,12 +125,14 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     }));
   }
 
-  async function prepare(config, domainLists, mode, zone = null) {
+  async function prepare(config, domainLists, mode, zone = null, schedule = null) {
     // Preserve the user's fixed preference for export, rollback and disable.
     const effective = zone ? {...config, groups: {...config.groups,
       [zone.group]: {...config.groups[zone.group], timezone: zone.value}}} : config;
     const requested = rules.fallback(mode);
     const fallback = requested && await api.permissions.contains({origins: MoeLists.all}) ? requested : null;
+    const rotation = fallback && rules.canRotate(mode, config.groups) ? rules.rotation(schedule) : null;
+    if (rotation) fallback.rotation = rotation;
     const fallbackPending = Boolean(requested && !fallback);
     const granted = fallback ? config.rules.map(() => true) : await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
@@ -148,9 +150,9 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     // Display names do not affect the registration plan. Compare large validated
     // payloads directly instead of serializing them into another multi-MB string.
     const groups = Object.values(config.groups).map(({name, ...prefs}) => prefs);
-    const snapshot = JSON.stringify([groups, zone, config.rules, granted, protection, fallbackMode, fallbackPending,
+    const snapshot = JSON.stringify([groups, zone, rotation, config.rules, granted, protection, fallbackMode, fallbackPending,
       items.map(({name, group}) => [name, group])]);
-    return {config, effective, zone, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,
+    return {config, effective, zone, rotation, granted, items, snapshot, protection, fallback, fallbackMode, fallbackPending,
       resolve: rules.resolver(effective), indices: new Map(config.rules.map((rule, i) => [rule, i]))};
   }
 
@@ -249,7 +251,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const requestedZone = globalThis.MoeExitZone?.effective(old, exitZone);
     const previousZone = requestedZone && verified.zone?.group === requestedZone.group &&
       MoeExitZone.zones.includes(verified.zone.value) ? verified.zone : requestedZone;
-    const previous = await prepare(old, items, restoreDefault ? fallback : null, previousZone);
+    const previous = await prepare(old, items, restoreDefault ? fallback : null, previousZone, verified.rotation);
     if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
       throw Error('无可恢复规则');
     }
@@ -261,9 +263,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     return previous;
   }
 
-  async function checkpoint({config, granted, fallbackMode, receipt, zone}, refs, verified) {
+  async function checkpoint({config, granted, fallbackMode, receipt, zone, rotation}, refs, verified) {
     const value = {config, granted, refs, fallback: fallbackMode};
     if (zone) value.zone = zone;
+    if (rotation) value.rotation = rotation;
     if (receipt) value.receipt = receipt;
     if (JSON.stringify(verified) !== JSON.stringify(value)) {
       await api.storage.local.set({verifiedProfiles: value});
@@ -274,12 +277,12 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     let verified;
     const progress = {phase: '站点配置'};
     try {
-      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback', 'exitZone']);
+      const data = await api.storage.local.get(['config', 'domainLists', 'verifiedProfiles', 'navigation', 'fallback', 'exitZone', 'fallbackRotation']);
       navigation = MoeNavigation.settings(data.navigation);
       verified = data.verifiedProfiles;
       const config = rules.validate(data.config ?? rules.defaults());
       const next = await prepare(config, data.domainLists ?? [], data.fallback,
-        globalThis.MoeExitZone?.effective(config, data.exitZone));
+        globalThis.MoeExitZone?.effective(config, data.exitZone), data.fallbackRotation);
       if (context?.snapshot === next.snapshot && !context.error && samePayloads(next.items, context.items)) {
         // Only labels may have changed. Keep the resolver and its rule identities together.
         for (const [id, group] of Object.entries(config.groups)) context.config.groups[id].name = group.name;
@@ -358,7 +361,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       if (choice?.rule && choice.group !== 'native') {
         const inherited = choice.rule === candidate;
         if (inherited && item) state.list = {group: item.group, name: MoeLists.displayName(item.name), host: hostname};
-        if (inherited && !item) state.fallback = context.fallbackMode;
+        if (inherited && !item) {
+          state.fallback = context.fallbackMode;
+          if (context.rotation) state.rotationDays = context.rotation.days;
+        }
         const index = inherited ? config.rules.length + (listIndex ?? context.items.length) : context.indices.get(choice.rule);
         if (state.fallback || granted[index]) {
           if (context.zone?.group === choice.group && !Object.hasOwn(choice.rule, 'timezone')) {
@@ -563,7 +569,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   api.permissions.onRemoved.addListener(refresh);
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.config || changes.domainLists || changes.navigation || changes.fallback) refresh();
+    if (changes.config || changes.domainLists || changes.navigation || changes.fallback || changes.fallbackRotation) refresh();
     else if (changes.tracking) enqueue(() => respond({type: 'status', trackingChanged: true}));
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {
