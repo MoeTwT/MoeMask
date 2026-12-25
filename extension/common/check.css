@@ -58,3 +58,11 @@ dd small { display: block; margin-top: 3px; }
 #consistency div { align-items: start; }
 #consistency dd { max-width: 66%; }
 #consistency .mismatch dd { font-weight: 550; }
+
+.fontReport .row { flex-wrap: wrap; }
+.fontReport table { width: 100%; margin-block: 14px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.fontReport :is(th,td) { padding: 8px 6px; text-align: start; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.fontReport thead { background: var(--wash); }
+.fontReport tbody th { font-weight: 500; }
+.fontReport .mismatch { font-weight: 600; }
+[dir="rtl"] .fontReport tbody th { text-align: right; }

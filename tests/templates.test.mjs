@@ -18,6 +18,8 @@ test('presets fill only group protection fields and preserve custom identifiers 
     assert.equal(MoeRules.resolve(saved, 'example.com').canvas, 'block');
     assert.deepEqual(saved.groups.reading, MoeRules.defaults().groups.reading);
   }
+  assert.equal(presets.standard.localFonts, '');
+  assert.equal(presets.strict.localFonts, 'block');
   assert.equal(presets.standard.frames, '');
   assert.equal(presets.enhanced.frames, 'same');
   assert.equal(presets.strict.resources, 'same');

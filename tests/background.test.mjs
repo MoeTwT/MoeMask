@@ -49,7 +49,7 @@ function setup(firefox = false, fast = false) {
       setBadgeText({text}) { api.badge = text; }, setBadgeBackgroundColor() {}, setTitle() {},
     },
     storage: {local: {
-      get: async () => ({config: api.config, domainLists: api.domainLists, fallback: api.fallback, fallbackRotation: api.fallbackRotation, mediaKey: api.mediaKey,
+      get: async () => ({config: api.config, domainLists: api.domainLists, exitZone: api.exitZone, fallback: api.fallback, fallbackRotation: api.fallbackRotation, mediaKey: api.mediaKey,
         verifiedProfiles: api.verifiedProfiles, rtcIntent: api.rtcIntent, tracking: api.tracking}),
       set: async data => Object.assign(api, structuredClone(data)),
     }, onChanged: event()},
@@ -88,7 +88,7 @@ function setup(firefox = false, fast = false) {
   };
   const context = vm.createContext({[firefox ? 'browser' : 'chrome']: api, URL, atob, btoa, crypto, TextEncoder});
   const load = (...files) => files.forEach(file => vm.runInContext(source(file), context, {filename: file}));
-  if (firefox) load('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
+  if (firefox) load('exit-zone.js', 'psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js');
   else context.importScripts = (...names) => load(...names.map(name => name === 'accelerate.js' ? '../chrome/' + name : name));
   if (fast) {
     api.runtime.getURL = path => 'chrome-extension://test/' + path;
@@ -662,5 +662,52 @@ for (const firefox of [false, true]) {
     restart();
     assert.equal((await status()).rotationDays, 7);
     assert.equal(api.registered.get('moe-0').js.join(), manual);
+  });
+}
+
+for (const firefox of [false, true]) {
+  test((firefox ? 'Firefox' : 'Chrome') + ' applies one exit to selected groups and an independent default', async () => {
+    const {api, tab, send, restart} = setup(firefox);
+    const custom = 'g_' + 'b'.repeat(32);
+    api.config.groups[custom] = {...api.config.groups.personal, name:'Custom', timezone:'Asia/Tokyo'};
+    api.config.groups.personal.timezone = 'Asia/Shanghai';
+    api.config.rules.push({host:'fixed.test', match:'exact', group:'reading', timezone:'Europe/London'},
+      {host:'native.test', match:'exact', group:'reading', timezone:''},
+      {host:'personal.test', match:'exact', group:'personal'});
+    api.domainLists = [{name:'listed.list', group:custom, text:'+.listed.test'}];
+    api.exitZone = {groups:['reading',custom],fallback:true, url:'https://exit.example/zone',zone:'Pacific/Auckland'};
+    api.fallback = 'strict';
+    const status = host => {
+      tab.url = 'https://' + host + '/';
+      return send('refresh', {tabId: 1});
+    };
+    for (const host of ['fresh.test','a.example.org','listed.test']) {
+      assert.equal((await status(host)).exitTimezone, 'Pacific/Auckland');
+    }
+    for (const host of ['fixed.test','native.test','personal.test']) {
+      assert.equal((await status(host)).exitTimezone, undefined);
+    }
+    assert.ok(api.registered.get('moe-1').js.includes('profiles/timezone-Europe_London.js'));
+    assert.ok(!api.registered.get('moe-2').js.some(file => /timezone-|zone-/.test(file)));
+    assert.ok(api.registered.get('moe-3').js.includes('profiles/timezone-Asia_Shanghai.js'));
+    const root = () => [...api.registered.values()].find(s => s.matches.includes('https://*/*'));
+    assert.ok(root().js.includes('profiles/zone-Pacific_Auckland.js'));
+    assert.ok(root().js.includes('profiles/workers-block.js'));
+    restart();
+    assert.equal((await status('fresh.test')).exitTimezone, 'Pacific/Auckland');
+    api.fallback = 'personal';
+    assert.equal((await status('fresh.test')).exitTimezone, 'Pacific/Auckland');
+    api.exitZone.fallback = false;
+    assert.equal((await status('fresh.test')).exitTimezone, undefined);
+    assert.ok(root().js.includes('profiles/timezone-Asia_Shanghai.js'));
+    api.fallback = custom;
+    assert.equal((await status('fresh.test')).exitTimezone, 'Pacific/Auckland');
+    api.fallback = 'site';
+    api.exitZone.groups.push('personal');
+    assert.equal((await status('fresh.test')).exitTimezone, undefined);
+    assert.ok(!root().js.some(file => /timezone-|zone-/.test(file)));
+    api.exitZone = null;
+    assert.equal((await status('listed.test')).exitTimezone, undefined);
+    assert.ok([...api.registered.values()].some(s => s.js.includes('profiles/timezone-Asia_Tokyo.js')));
   });
 }

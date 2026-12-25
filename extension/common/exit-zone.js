@@ -105,7 +105,13 @@ globalThis.MoeExitZone = (() => {
 
   // Legacy single-source records remain single-source. No implicit providers.
   function selection(saved, groups) {
-    if (!saved || !MoeRules.isGroup(saved.group, groups)) return null;
+    if (!saved) return null;
+    // Existing single-group records keep exactly their original scope.
+    const ids = saved.groups === undefined ? [saved.group] : saved.groups;
+    const fallback = saved.fallback === true;
+    if (!Array.isArray(ids) || ids.length > MoeRules.maxGroups || (!ids.length && !fallback) ||
+        new Set(ids).size !== ids.length || !Array.from(ids).every(id => MoeRules.isGroup(id, groups)) ||
+        (saved.fallback !== undefined && typeof saved.fallback !== 'boolean')) return null;
     const inputs = saved.urls === undefined ? [saved.url] : saved.urls;
     if (!Array.isArray(inputs) || !inputs.length || inputs.length > maxSources) return null;
     try {
@@ -113,19 +119,23 @@ globalThis.MoeExitZone = (() => {
       const urls = sources.map(source => source.url);
       const origins = sources.flatMap(source => source.origins);
       if (new Set(origins).size !== origins.length) return null;
-      return {group: saved.group, url: urls[0], urls, origins};
+      return {groups: [...ids], fallback, url: urls[0], urls, origins};
     } catch { return null; }
   }
 
-  function effective(config, saved) {
+  function effective(config, saved, mode) {
     const selected = selection(saved, config.groups);
     if (!selected) return null;
-    const group = selected.group;
-    let value = config.groups[group].timezone || 'UTC';
+    let zone;
     if (zones.includes(saved.zone)) {
-      try { value = parse(saved.zone); } catch { /* Browser no longer supports the cached name. */ }
+      try { zone = parse(saved.zone); } catch { /* Browser no longer supports the cached name. */ }
     }
-    return {group, value};
+    // Before the first successful response each target keeps its own fixed
+    // zone. Synthetic defaults mask the personal group's fields, so use UTC.
+    const value = id => zone || config.groups[id]?.timezone || 'UTC';
+    const groups = Object.fromEntries(selected.groups.map(id => [id, value(id)]));
+    const fallback = selected.fallback && MoeRules.fallback(mode, config.groups) ? value(mode) : null;
+    return selected.groups.length || fallback ? {groups, fallback} : null;
   }
 
   function readZone(text) {
@@ -178,9 +188,11 @@ globalThis.MoeExitZone = (() => {
       return result;
     }
     async function state() {
-      const {exitZone, config} = await local.get(['exitZone', 'config']);
+      const {exitZone, config, fallback} = await local.get(['exitZone', 'config', 'fallback']);
       const groups = config?.groups ?? MoeRules.defaults().groups;
-      return {saved:exitZone, groups, selected:selection(exitZone, groups)};
+      const selected = selection(exitZone, groups);
+      const enabled = Boolean(MoeRules.fallback(fallback, groups));
+      return {saved:exitZone, groups, selected, enabled};
     }
 
     async function schedule() {
@@ -190,8 +202,8 @@ globalThis.MoeExitZone = (() => {
 
     async function probe(token, onBoot) {
       await writes;
-      const {saved, selected} = await state();
-      if (!selected || token !== generation) return false;
+      const {saved, selected, enabled} = await state();
+      if (!selected || (!selected.groups.length && !enabled) || token !== generation) return false;
       const now = Date.now();
       const last = saved.attempted ?? saved.checked;
       if (onBoot && last <= now && now - last < interval) return !saved.failed;
@@ -260,16 +272,17 @@ globalThis.MoeExitZone = (() => {
       await serialize(async () => {
         if (!selected) await local.remove('exitZone');
         else {
-          const {saved, groups, selected:old} = await state();
-          const {url, urls, origins, group} = selected;
-          if (!MoeRules.isGroup(group, groups)) throw Error('Unknown group');
+          const {saved, groups, selected:old, enabled} = await state();
+          const {url, urls, origins, groups:ids, fallback} = selected;
+          if (!ids.every(id => MoeRules.isGroup(id, groups)) || (!ids.length && !enabled)) throw Error('Unknown target');
           if (!await api.permissions.contains({origins})) throw Error('Permission missing');
           const same = old?.urls.length === urls.length && urls.every(value => old.urls.includes(value));
           // Keep each host's Retry-After even if the user reorders the list.
           const cooldowns = origins.map(origin => saved?.cooldowns?.[old?.origins.indexOf(origin)] ?? 0);
           const previous = same ? saved : {};
+          delete previous.group;
           const next = same && old.urls[saved.next] ? urls.indexOf(old.urls[saved.next]) : 0;
-          await local.set({exitZone: {...previous, group, url, urls, cooldowns, next}});
+          await local.set({exitZone: {...previous, groups:ids, fallback, url, urls, cooldowns, next}});
         }
         await schedule();
       });
@@ -279,6 +292,13 @@ globalThis.MoeExitZone = (() => {
     const boot = () => serialize(schedule).then(() => check(true)).catch(() => {});
     api.runtime.onStartup.addListener(boot);
     api.runtime.onInstalled.addListener(boot);
+    // A default-only selection pauses while default protection is disabled.
+    api.storage.onChanged?.addListener((changes, area) => {
+      if (area !== 'local' || !changes.fallback) return;
+      state().then(({selected, enabled}) => {
+        if (enabled && selected?.fallback && !selected.groups.length) return check(true);
+      }).catch(() => {});
+    });
     api.alarms.onAlarm.addListener(event => {
       // The periodic alarm is scheduled before refresh. The first interval
       // may therefore elapse slightly before 30 minutes since the HTTP call.

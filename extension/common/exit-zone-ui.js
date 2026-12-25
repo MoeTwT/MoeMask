@@ -2,10 +2,11 @@
 
 (() => {
   const tr = globalThis.MoeI18n?.t ?? (message => message);
-  const {api, $, read, run} = MoeUI;
-  const group = $('zoneGroup'), address = $('zoneUrl'), save = $('zoneSave');
+  const {api, $, read, run, node} = MoeUI;
+  const groups = $('zoneGroups'), fallback = $('zoneFallback');
+  const address = $('zoneUrl'), save = $('zoneSave');
   const state = $('zoneState'), status = $('zoneMessage'), check = $('zoneCheck');
-  let active, dirty = false, busy = false;
+  let active, mode, defaultEnabled, dirty = false, busy = false;
 
   // This is the packaged text users can paste into their own dashboard.
   // Do not fetch project code from a remote provider or execute the template.
@@ -28,28 +29,56 @@
     }
   };
 
+  function ids() {
+    return Array.from(groups.querySelectorAll('input:checked'), input => input.value);
+  }
+
   function controls() {
-    const enabled = Boolean(group.value);
-    group.disabled = busy;
+    const selected = ids();
+    const enabled = Boolean(selected.length || (fallback.checked && defaultEnabled));
+    $('zoneTargets').disabled = busy;
+    fallback.disabled = !defaultEnabled && !fallback.checked;
+    $('zoneFallbackHint').textContent = !defaultEnabled ? tr('请先启用下方的默认保护。默认保护关闭时，单独跟随暂停。') :
+      selected.includes(mode) ? tr('默认保护已跟随上方所选分组，无需另选。') :
+      tr('仅覆盖默认保护的时区，适用于任意分组、按网站固定媒体指纹或严格保护。');
     address.disabled = busy || !enabled;
     save.disabled = busy || (!enabled && !active);
     save.textContent = !enabled ? tr('关闭自动检测') : tr('保存并检测');
-    check.hidden = !active;
+    check.hidden = !active || (!active.groups.length && !defaultEnabled);
     check.disabled = busy || dirty;
     $('zoneDetails').hidden = !enabled;
   }
 
   async function render() {
-    const [config, {exitZone}] = await Promise.all([read(), api.storage.local.get('exitZone')]);
+    const [config, local] = await Promise.all([read(), api.storage.local.get(['exitZone', 'fallback'])]);
+    const {exitZone} = local;
+    mode = local.fallback;
+    defaultEnabled = Boolean(MoeRules.fallback(mode, config.groups));
     active = MoeExitZone.selection(exitZone, config.groups);
-    const selected = dirty ? group.value : active?.group ?? '';
-    group.replaceChildren(new Option(tr('关闭 · 使用各组原设置'), ''),
-      ...Object.keys(config.groups).map(id => new Option(config.groups[id].name, id)));
-    group.value = MoeRules.isGroup(selected, config.groups) ? selected : '';
-    if (!dirty) address.value = active?.urls.join('\n') ?? MoeExitZone.standard;
-    const current = MoeExitZone.effective(config, exitZone);
-    state.textContent = current ? config.groups[current.group].name + ' · ' + current.value : tr('已关闭');
+    const selected = dirty ? ids() : active?.groups ?? [];
+    groups.replaceChildren(...Object.entries(config.groups).map(([id, group]) => {
+      const label = node('label');
+      const input = node('input');
+      input.type = 'checkbox';
+      input.autocomplete = 'off';
+      input.value = id;
+      input.checked = selected.includes(id);
+      label.append(input, node('bdi', group.name));
+      return label;
+    }));
+    if (!dirty) {
+      fallback.checked = active?.fallback ?? false;
+      address.value = active?.urls.join('\n') ?? MoeExitZone.standard;
+    }
+    const current = MoeExitZone.effective(config, exitZone, mode);
+    state.textContent = tr('已关闭');
     if (current) {
+      const values = new Set(Object.values(current.groups));
+      if (current.fallback) values.add(current.fallback);
+      const targets = active.groups.map(id => config.groups[id].name);
+      if (current.fallback) targets.push(tr('默认保护'));
+      const scope = targets.length === 1 ? targets[0] : tr('已选择') + ' ' + targets.length;
+      state.textContent = scope + ' · ' + (values.size === 1 ? [...values][0] : tr('各自的备用时区'));
       const last = exitZone.checked ? tr('上次成功检测于 ') + new Date(exitZone.checked).toLocaleString() : tr('尚未成功检测，暂用备用时区');
       const blocked = active.urls.filter((_, i) => exitZone.cooldowns?.[i] > Date.now()).length;
       const source = active.urls.includes(exitZone.lastSource) ? tr('上次请求 · ') + new URL(exitZone.lastSource).hostname + tr('。') : '';
@@ -61,8 +90,8 @@
     for (const id of Object.keys(config.groups)) {
       const note = $(id + 'ZoneNote');
       if (!note) continue;
-      note.hidden = current?.group !== id;
-      if (!note.hidden) note.textContent = tr('跟随出口 · ') + current.value + tr('。上方选择用作备用时区。');
+      note.hidden = !current?.groups[id];
+      if (!note.hidden) note.textContent = tr('跟随出口 · ') + current.groups[id] + tr('。上方选择用作备用时区。');
     }
     controls();
   }
@@ -71,16 +100,18 @@
     if (busy) return;
     busy = true;
     controls();
+    status.classList.remove('error');
     status.textContent = tr('正在更新…');
     try {
       let settings = null;
-      if (!checkOnly && group.value) {
+      const selected = ids();
+      if (!checkOnly && (selected.length || (fallback.checked && defaultEnabled))) {
         const urls = address.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-        const target = MoeExitZone.selection({group:group.value, urls});
+        const target = MoeExitZone.selection({groups:selected, fallback:fallback.checked, urls});
         if (!target) throw Error(tr('请填写 1 到 4 个不同主机的 HTTPS 地址，每行一个，不含账号、端口、查询参数或片段。'));
         if (!MoeAccess.confirmGrant(target.origins) ||
             !await api.permissions.request({origins: target.origins})) throw Error(tr('未授权检测服务，设置未更改。'));
-        settings = {group: target.group, urls: target.urls};
+        settings = {groups: target.groups, fallback: target.fallback, urls: target.urls};
       }
       const result = await api.runtime.sendMessage(checkOnly ? {type:'checkExitZone'} : {type:'setExitZone', settings});
       dirty = false;
@@ -93,7 +124,7 @@
     }
   }
 
-  group.onchange = address.oninput = () => {
+  $('zoneTargets').onchange = address.oninput = () => {
     dirty = true;
     status.textContent = '';
     controls();
@@ -101,7 +132,7 @@
   save.onclick = () => run(() => submit(false), status);
   check.onclick = () => run(() => submit(true), status);
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.exitZone || changes.config)) run(render, status);
+    if (area === 'local' && (changes.exitZone || changes.config || changes.fallback)) run(render, status);
   });
   run(render, status);
 })();

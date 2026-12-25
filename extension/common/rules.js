@@ -29,6 +29,7 @@
     frames: Object.freeze({'': tr('保护匹配的框架'), top: tr('仅顶层页面'), match: tr('保护匹配的框架'),
       same: tr('只允许同源'), block: tr('阻止框架加载')}),
     resources: Object.freeze({'': tr('遵循网站策略'), same: tr('仅允许同源连接'), static: tr('静态阅读')}),
+    localFonts: Object.freeze({'': tr('保持原生'), block: tr('限制本地字体探测')}),
     canvas: Object.freeze({...fixed, block: tr('阻止读取与导出')}),
     webgl: Object.freeze({...fixed, block: tr('禁用 WebGL')}),
     audio: Object.freeze({...fixed, block: tr('禁用 Web Audio')}),
@@ -179,7 +180,7 @@
     if (config.rules.some(rule => rule.group === id)) used.push(tr('站点规则'));
     if (domainLists.some(list => list.group === id)) used.push(tr('域名规则集'));
     if (fallback === id) used.push(tr('默认保护'));
-    if (exitZone?.group === id) used.push(tr('出口时区'));
+    if (Array.isArray(exitZone?.groups) ? exitZone.groups.includes(id) : exitZone?.group === id) used.push(tr('出口时区'));
     return used;
   }
 
@@ -229,7 +230,7 @@
     const fixed = {...base, group: 'personal', ...nativeValues,
       canvas: 'site', webgl: 'site', audio: 'site'};
     return mode === 'site' ? fixed :
-      {...fixed, hints: 'block', workers: 'block', frames: 'block', resources: 'same'};
+      {...fixed, localFonts: 'block', hints: 'block', workers: 'block', frames: 'block', resources: 'same'};
   }
 
   const rotationDays = Object.freeze([1, 3, 7]);

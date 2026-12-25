@@ -123,6 +123,7 @@
     workers: tr('阻止新建后台线程和注册新服务。已有线程和服务仍可运行，离线功能可能受影响。'),
     resources: tr('仅同源连接会限制跨源 fetch、WebSocket 等，仍允许图片和脚本。静态阅读会禁止网页脚本、框架、连接和表单提交，可能导致空白、登录或视频失效。'),
     frames: tr('默认按子页面自己的网址保护已授权的匹配框架。可进一步仅允许同源或阻止所有框架加载，可能影响登录和视频。特殊空白框架可能例外。'),
+    localFonts: tr('限制脚本枚举和加载本地字体。Canvas 优先使用网页字体或通用字体，可能影响图表和排版。CSS、元素尺寸和后台线程仍可能泄露字体信息。'),
     canvas: tr('固定模式轻微调整读出的像素和常用导出结果，原画布不变。精确图像处理建议保持原生。'),
     webgl: tr('固定模式保留 3D 绘制，调整常见像素读取并限制显卡型号查询。禁用可能影响地图或游戏。'),
     audio: tr('固定模式轻微调整离线渲染和浮点分析结果，保留实时播放。专业音频编辑建议保持原生。'),
@@ -168,7 +169,7 @@
       };
       tools.append(button);
     }
-    panel.append(title, tools, node('p', tr('固定按钮只调整 Canvas、WebGL 和 Web Audio。按网站为每个主机单独生成，按分组会让同组网站更容易关联。严格保护会阻止这三项并限制设备提示、后台线程和嵌入页面。「网络与脚本」需单独选择。保存后请刷新网页。')));
+    panel.append(title, tools, node('p', tr('固定按钮只调整 Canvas、WebGL 和 Web Audio。按网站为每个主机单独生成，按分组会让同组网站更容易关联。严格保护会阻止这三项并限制本地字体探测、设备提示、后台线程和嵌入页面。「网络与脚本」需单独选择。保存后请刷新网页。')));
     for (const key of guardKeys) {
       const row = node('div', '', 'guardOption');
       const label = node('label', guardLabels[key]);
@@ -347,11 +348,12 @@
   $('permissions').before(result);
 
   async function snapshot() {
-    const [{origins = []}, current, {domainLists = [], tracking, fallback, exitZone}] = await Promise.all([
-      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'fallback', 'exitZone']),
+    const [{origins = []}, current, {domainLists = [], tracking, groupIsolation, fallback, exitZone}] = await Promise.all([
+      api.permissions.getAll(), read(), api.storage.local.get(['domainLists', 'tracking', 'groupIsolation', 'fallback', 'exitZone']),
     ]);
     const items = MoeLists.validateSaved(domainLists, current.groups);
     const deps = MoeLists.dependencies(current.rules, items, tracking?.enabled, fallback);
+    if (groupIsolation === true) deps.push({label:tr('跨分组请求隔离'), origins:MoeLists.all});
     const selected = MoeExitZone.selection(exitZone);
     if (selected) deps.push({label:tr('出口时区检测'), origins:selected.origins});
     const unused = MoeLists.unusedOrigins(deps, origins);
@@ -426,7 +428,7 @@
     const hints = {
       native: tr('不应用默认站点偏好。手动规则和域名规则集照常生效。'),
       site: tr('按网站固定 Canvas、WebGL 和音频读数。其他偏好保持原生，精确编辑可能受影响。'),
-      strict: tr('按网站固定媒体指纹，限制设备提示，阻止新建后台线程和加载框架，仅允许同源连接。其他偏好保持原生。登录、视频或在线编辑可能失效。'),
+      strict: tr('按网站固定媒体指纹，限制本地字体探测和设备提示，阻止新建后台线程和加载框架，仅允许同源连接。其他偏好保持原生。登录、视频或在线编辑可能失效。'),
     };
     $('fallbackHint').textContent = group ?
       tr('使用此分组已保存的全部偏好，之后修改分组也会同步影响未匹配的网站。') +
@@ -601,7 +603,7 @@
     change.addListener(invalidate);
   }
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.fallback || changes.fallbackRotation ||
+    if (area === 'local' && (changes.config || changes.domainLists || changes.tracking || changes.groupIsolation || changes.fallback || changes.fallbackRotation ||
         changes.exitZone?.newValue?.url !== changes.exitZone?.oldValue?.url ||
         JSON.stringify(changes.exitZone?.newValue?.urls) !== JSON.stringify(changes.exitZone?.oldValue?.urls))) invalidate();
   });

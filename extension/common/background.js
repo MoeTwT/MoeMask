@@ -11,7 +11,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
   const dnr = api.declarativeNetRequest;
   const limit = 'disable_non_proxied_udp';
   const ours = setting => setting?.levelOfControl === 'controlled_by_this_extension';
-  let context, tracking, lastBadge;
+  let context, tracking, isolation, lastBadge;
   let navigation = MoeNavigation.settings();
   let queue = Promise.resolve();
 
@@ -129,12 +129,15 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
 
   async function prepare(config, domainLists, mode, zone = null, schedule = null) {
     // Preserve the user's fixed preference for export, rollback and disable.
-    const effective = zone ? {...config, groups: {...config.groups,
-      [zone.group]: {...config.groups[zone.group], timezone: zone.value}}} : config;
+    const effective = zone ? {...config, groups: {...config.groups}} : config;
+    for (const [id, timezone] of Object.entries(zone?.groups ?? {})) {
+      effective.groups[id] = {...config.groups[id], timezone};
+    }
     const requested = rules.fallback(mode, config.groups);
     const fallback = requested && await api.permissions.contains({origins: MoeLists.all}) ? requested : null;
     const rotation = fallback && rules.canRotate(mode, config.groups) ? rules.rotation(schedule) : null;
     if (rotation) fallback.rotation = rotation;
+    if (fallback && zone?.fallback) fallback.timezone = zone.fallback;
     const fallbackPending = Boolean(requested && !fallback);
     const granted = fallback ? config.rules.map(() => true) : await Promise.all(config.rules.map(rule =>
       api.permissions.contains({origins: rules.patterns(rule)})));
@@ -250,9 +253,14 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     const restoreDefault = verified.fallback === fallback && Array.isArray(domainLists) &&
       domainLists.length === items.length && refs.every((ref, i) =>
         ref.name === items[i].name && ref.group === items[i].group);
-    const requestedZone = globalThis.MoeExitZone?.effective(old, exitZone);
-    const previousZone = requestedZone && verified.zone?.group === requestedZone.group &&
-      MoeExitZone.zones.includes(verified.zone.value) ? verified.zone : requestedZone;
+    const requestedZone = globalThis.MoeExitZone?.effective(old, exitZone, fallback);
+    // Never recover a deleted target, or an old override after opting out.
+    const priorZone = verified.zone;
+    const previousZone = requestedZone && priorZone?.groups &&
+      JSON.stringify(Object.keys(priorZone.groups)) === JSON.stringify(Object.keys(requestedZone.groups)) &&
+      Boolean(priorZone.fallback) === Boolean(requestedZone.fallback) &&
+      Object.values(priorZone.groups).every(value => MoeExitZone.zones.includes(value)) &&
+      (!priorZone.fallback || MoeExitZone.zones.includes(priorZone.fallback)) ? priorZone : requestedZone;
     const previous = await prepare(old, items, restoreDefault ? fallback : null, previousZone, verified.rotation);
     if (!previous.fallback && !previous.items.length && !old.rules.some((r, i) => r.group !== 'native' && previous.granted[i])) {
       throw Error(tr('无可恢复规则'));
@@ -285,7 +293,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       verified = data.verifiedProfiles;
       const config = rules.validate(data.config ?? rules.defaults());
       const next = await prepare(config, data.domainLists ?? [], data.fallback,
-        globalThis.MoeExitZone?.effective(config, data.exitZone), data.fallbackRotation);
+        globalThis.MoeExitZone?.effective(config, data.exitZone, data.fallback), data.fallbackRotation);
       if (context?.snapshot === next.snapshot && !context.error && samePayloads(next.items, context.items)) {
         // Only labels may have changed. Keep the resolver and its rule identities together.
         for (const [id, group] of Object.entries(config.groups)) context.config.groups[id].name = group.name;
@@ -370,7 +378,8 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         }
         const index = inherited ? config.rules.length + (listIndex ?? context.items.length) : context.indices.get(choice.rule);
         if (state.fallback || granted[index]) {
-          if (context.zone?.group === choice.group && !Object.hasOwn(choice.rule, 'timezone')) {
+          if ((state.fallback && context.zone?.fallback) ||
+              (context.zone?.groups[choice.group] && !Object.hasOwn(choice.rule, 'timezone'))) {
             state.exitTimezone = choice.timezone;
           }
           font = choice.font;
@@ -482,11 +491,13 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     // Tracker rules have their own ID range. Profile installs never change them.
     // Check on startup, edits, permission changes and explicit refresh, not each popup.
     if (refresh || !tracking || tracking.error) tracking = await MoeTracking.sync(api);
+    if (refresh || !isolation) isolation = await MoeIsolation.sync(api, context);
     state.tracking = tracking;
+    state.isolation = isolation;
     let protection = context?.protection ?? 'failed';
-    if (protection === 'idle' && (state.rtc.controlled || state.tracking.active)) protection = 'normal';
+    if (protection === 'idle' && (state.rtc.controlled || state.tracking.active || isolation.active)) protection = 'normal';
     if (protection !== 'failed' &&
-        (state.tracking.error || state.rtc.interrupted || state.rtc.external || state.rtc.level === 'unavailable')) protection = 'partial';
+        (state.tracking.error || isolation.error || state.rtc.interrupted || state.rtc.external || state.rtc.level === 'unavailable')) protection = 'partial';
     state.protection = protection;
     state.recovered = Boolean(context?.recovered);
     const [text, color, title] = {
@@ -580,7 +591,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
       });
     }
     if (changes.config || changes.domainLists || changes.navigation || changes.fallback || changes.fallbackRotation) refresh();
-    else if (changes.tracking) enqueue(() => respond({type: 'status', trackingChanged: true}));
+    else if (changes.tracking || changes.groupIsolation) enqueue(() => respond({type: 'status', trackingChanged: true}));
   });
   api.tabs.onUpdated.addListener((id, change, tab) => {
     if (change.status !== 'complete' || !/^https?:\/\//.test(tab.url ?? '')) return;

@@ -15,6 +15,18 @@ globalThis.MoeCheck = (() => {
     uaData: 'userAgentData', hints: tr('浏览器品牌'), hintPlatform: tr('平台'),
     entropy: tr('高熵提示'), arch: tr('架构'), bits: tr('位数'), platformVersion: tr('系统版本'),
   };
+  const families = Object.freeze(['SimSun', 'SimHei', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    'PingFang SC', 'Arial', 'DejaVu Sans', 'Liberation Sans']);
+
+  function cleanFonts(data) {
+    const valid = Array.isArray(data) && data.length === families.length;
+    return families.map((_, index) => {
+      const pair = valid && data[index];
+      if (!Array.isArray(pair) || pair.length !== 2) return [null, null];
+      return [0, 1].map(i => typeof pair[i] === 'boolean' || (i === 0 && pair[i] === 'denied') ? pair[i] : null);
+    });
+  }
+
   const samples = {
     canvas: ['Canvas', 'getImageData'],
     webgl: ['WebGL 2', 'readPixels'],
@@ -26,7 +38,7 @@ globalThis.MoeCheck = (() => {
   // under known keys. The page cannot supply status text, styles or markup.
   function clean(result) {
     if (!result?.values || typeof result.values !== 'object') throw new Error('Missing values');
-    const report = {values: {}};
+    const report = {values: {}, fonts: cleanFonts(result.fonts)};
     for (const key of Object.keys({...fields, ...hints, ...workers})) {
       const raw = result.values[key];
       if (typeof raw === 'string') {
@@ -61,7 +73,7 @@ globalThis.MoeCheck = (() => {
   }
 
   async function inspect(api, target) {
-    if (!target) return clean(await MoeProbe(location.origin));
+    if (!target) return clean(await MoeProbe(location.origin, families));
     const {id, origin} = target;
     async function verify() {
       const current = await authorized(api, await api.tabs.get(id));
@@ -69,11 +81,14 @@ globalThis.MoeCheck = (() => {
     }
     await verify();
     const [main] = await api.scripting.executeScript({
-      target: {tabId: id, frameIds: [0]}, world: 'MAIN', func: MoeProbe, args: [origin],
+      target: {tabId: id, frameIds: [0]}, world: 'MAIN', func: MoeProbe, args: [origin, families],
     });
     await verify();
     if (main?.frameId !== 0 || main.error) throw new Error('No main frame result');
-    return clean(main.result);
+    const report = clean(main.result);
+    // Keep the baseline inside the extension. Site code receives no local readings.
+    report.localFonts = cleanFonts(await MoeProbe(location.origin, families, true));
+    return report;
   }
 
   // Never pass profile data to MAIN. A registered rule can predate the current
@@ -180,7 +195,7 @@ globalThis.MoeCheck = (() => {
     return checks;
   }
 
-  return {fields, hints, workers, samples, reading, clean, authorized, inspect, settings, compare, consistency};
+  return {fields, hints, workers, samples, families, cleanFonts, reading, clean, authorized, inspect, settings, compare, consistency};
 })();
 
 if (typeof document !== 'undefined') (() => {
@@ -209,7 +224,37 @@ if (typeof document !== 'undefined') (() => {
     return item;
   }
 
+  function showFonts(report, target, plan) {
+    const local = report.localFonts ?? report.fonts;
+    const signal = pair => {
+      const [load, width] = pair;
+      if (load === true && width) return tr('加载和宽度');
+      if (load === true) return tr('可加载');
+      if (width) return tr('宽度差异');
+      if (load === 'denied') return tr('访问被拒');
+      return load === false && width === false ? tr('未检出') : tr('未验证');
+    };
+    $('fontSite').hidden = !target;
+    $('fontRows').replaceChildren(...MoeCheck.families.map((family, i) => {
+      const line = node('tr', '');
+      const label = node('th', family);
+      label.scope = 'row';
+      label.dir = 'ltr';
+      line.append(label, node('td', signal(local[i])));
+      if (target) {
+        const pair = report.fonts[i];
+        line.append(node('td', signal(pair), pair.includes(true) ? 'mismatch' : ''));
+      }
+      return line;
+    }));
+    const count = report.fonts.filter(pair => pair.includes(true)).length;
+    const configured = plan ? (plan.profile.localFonts === 'block' ?
+      tr('已配置字体保护') : tr('未配置字体保护')) + ' · ' : '';
+    $('fontSummary').textContent = configured + tr('可见信号') + ' ' + count + ' / ' + MoeCheck.families.length;
+  }
+
   function show(report, target, plan) {
+    showFonts(report, target, plan);
     const summary = plan?.summary ?? [[tr('配置目标'), target ? tr('规则状态未能读取') : tr('扩展本地环境，未应用站点偏好')]];
     $('scopeValues').replaceChildren(...summary.map(([label, value]) => row(label, value)));
     $('readingsLabel').textContent = target ? tr('网站顶层页面实测') : tr('扩展本地实测');
@@ -249,7 +294,7 @@ if (typeof document !== 'undefined') (() => {
 
   function reset() {
     $('report').hidden = $('clearCheck').hidden = true;
-    for (const id of ['scopeValues', 'comparison', 'readingsLabel', 'consistency', 'workers', 'samples', 'source', 'values', 'hints', 'status']) $(id).replaceChildren();
+    for (const id of ['fontRows', 'fontSummary', 'scopeValues', 'comparison', 'readingsLabel', 'consistency', 'workers', 'samples', 'source', 'values', 'hints', 'status']) $(id).replaceChildren();
     $('status').className = '';
     $('runCheck').textContent = tr('开始检测');
   }

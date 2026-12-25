@@ -2,8 +2,56 @@
 
 // This function also runs in a site's MAIN world. It has no extension references,
 // reads only its own test surfaces and returns no image data or audio samples.
-globalThis.MoeProbe = async function measure(expectedOrigin) {
+globalThis.MoeProbe = async function measure(expectedOrigin, families = [], fontsOnly = false) {
   if (location.origin !== expectedOrigin) return null;
+
+  // Only the fixed sample supplied by the extension. Never call
+  // queryLocalFonts, register faces, or return text metrics or font data.
+  async function sampleFonts() {
+    let ctx;
+    const declared = new Set();
+    try {
+      // Avoid measuring a site's @font-face by name, which might load its URL.
+      for (const face of document.fonts) declared.add(face.family.replace(/["']/g, '').toLowerCase());
+      ctx = document.createElement('canvas').getContext('2d');
+    } catch { /* Width sampling unavailable. */ }
+    function width(family) {
+      ctx.font = '64px ' + family;
+      const n = ctx.measureText('WillimM0 0123 \u5b57\u4f53').width;
+      if (!(n > 0 && Number.isFinite(n))) throw Error();
+      return n;
+    }
+    return Promise.all(families.map(async family => {
+      let load = null, signal = null;
+      try {
+        if (ctx && !declared.has(family.toLowerCase())) {
+          signal = ['monospace', 'serif'].some(base => width('"' + family + '", ' + base) !== width(base));
+        }
+      } catch { /* No reliable measurement. */ }
+      if (typeof FontFace === 'function') {
+        try {
+          await new FontFace('MoeMaskSample', 'local("' + family + '")').load();
+          load = true;
+        } catch (error) {
+          if (failure(error) === 'denied') load = 'denied';
+          else if (error?.name === 'NetworkError') load = false;
+        }
+      }
+      return [load, signal];
+    }));
+  }
+
+  async function fonts() {
+    if (!families.length) return [];
+    let timer;
+    try {
+      return await Promise.race([sampleFonts(), new Promise(resolve => {
+        timer = setTimeout(() => resolve([]), 1500);
+      })]);
+    } catch { return []; }
+    finally { clearTimeout(timer); }
+  }
+  if (fontsOnly) return fonts();
 
   function failure(error) {
     return ['SecurityError', 'NotAllowedError'].includes(error?.name) ? 'denied' : 'error';
@@ -183,5 +231,5 @@ globalThis.MoeProbe = async function measure(expectedOrigin) {
     return [await sample(), await sample()];
   }
 
-  return {values, canvas: await twice(canvas), webgl: await twice(webgl), audio: await twice(audio)};
+  return {values, fonts: await fonts(), canvas: await twice(canvas), webgl: await twice(webgl), audio: await twice(audio)};
 };

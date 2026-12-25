@@ -8,7 +8,7 @@ const exact = (host, group = 'personal') => ({host, group, match: 'exact'});
 const children = (host, group = 'reading') => ({host, group, match: 'subdomains'});
 const config = (...rules) => validate({...defaults(), rules});
 const empty = {ua: '', os: '', screen: '', timezone: '', cpu: '', memory: '', touch: '',
-  hints: '', workers: '', frames: '', resources: '', canvas: '', webgl: '', audio: ''};
+  hints: '', workers: '', frames: '', resources: '', localFonts: '', canvas: '', webgl: '', audio: ''};
 const native = {group: 'native', rule: null, font: '', language: '', ...empty};
 
 test('defaults are independent and validation does not mutate its input', () => {
@@ -208,7 +208,7 @@ test('template defaults never inherit personal identity or allow imported defaul
     const synthetic = MoeRules.fallback(mode);
     assert.equal(synthetic.match, 'default');
     const expected = {...native, rule: synthetic, group: 'personal', canvas: 'site', webgl: 'site', audio: 'site'};
-    if (mode === 'strict') Object.assign(expected, {frames: 'block', workers: 'block', hints: 'block', resources: 'same'});
+    if (mode === 'strict') Object.assign(expected, {localFonts: 'block', frames: 'block', workers: 'block', hints: 'block', resources: 'same'});
     assert.deepEqual(lookup('example.org', synthetic), expected);
     assert.equal(lookup('except.test', synthetic).group, 'native');
     assert.throws(() => config(synthetic));

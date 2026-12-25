@@ -70,7 +70,7 @@ globalThis.MoeUI = (() => {
   const fingerprintKeys = Object.keys(fingerprintLabels);
   const guardLabels = {
     hints: 'Client Hints', workers: tr('后台线程'), frames: tr('嵌入页面'), resources: tr('网络与脚本'),
-    canvas: 'Canvas', webgl: 'WebGL', audio: 'Web Audio',
+    localFonts: tr('字体指纹'), canvas: 'Canvas', webgl: 'WebGL', audio: 'Web Audio',
   };
   const guardKeys = Object.keys(guardLabels);
 
@@ -188,7 +188,8 @@ globalThis.MoeUI = (() => {
       const problem = Boolean(info.error || (info.enabled && !info.active));
       tracking.classList.toggle('warning', problem);
       tracking.textContent = tr('第三方拦截 · ') + (problem ? tr('需检查') : info.active ? tr('已启用') : tr('已关闭')) +
-        (info.scripts ? tr(' · 脚本') : '') + (info.frames ? tr(' · 嵌入页') : '');
+        (info.scripts ? tr(' · 脚本') : '') + (info.frames ? tr(' · 嵌入页') : '') +
+        (state.isolation?.active ? tr(' · 跨组隔离') : '');
     }
   }
 
@@ -220,7 +221,7 @@ globalThis.MoeUI = (() => {
     if (!state?.rtc) throw new Error(tr('无法读取扩展状态，请重新打开页面。'));
     showStatus(state);
     if (state.rtc.level !== 'permission_required') watchRTC();
-    const message = state.error || state.tracking?.error;
+    const message = state.error || state.tracking?.error || state.isolation?.error;
     notice(message, Boolean(message));
     return state;
   }

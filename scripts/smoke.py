@@ -348,6 +348,8 @@ def check_fixed(driver, url, origin, settings, site):
         if not panel.get_attribute('open'):
             panel.find_element('css selector', 'summary').click()
         panel.find_element('css selector', f'[data-preset={mode}]').click()
+        if mode == 'group':
+            panel.find_element('css selector', '#personalLocalFonts option[value=block]').click()
         driver.execute_script("document.getElementById('saveGroups').scrollIntoView({block:'center'})")
         driver.find_element('id', 'saveGroups').click()
         wait.until(lambda d: not d.find_element('id', 'saveGroups').is_enabled())
@@ -392,12 +394,19 @@ def check_fixed(driver, url, origin, settings, site):
         assert driver.find_element('id', 'report').is_displayed(), driver.find_element('id', 'status').text
         assert driver.find_element('id', 'source').text == target
         assert 'UA' in driver.find_element('id', 'consistency').text
+        rows = driver.find_elements('css selector', '#fontRows tr')
+        assert len(rows) == 8 and 'SimSun' in rows[0].text
+        assert driver.find_element('id', 'fontSite').is_displayed() == (target != '扩展本地环境')
         if target != '扩展本地环境':
+            assert '已配置字体保护' in driver.find_element('id', 'fontSummary').text
+            signals = [row.find_elements('tag name', 'td')[-1].text for row in rows]
+            assert set(signals) == {'访问被拒'}, signals
             assert '同源框架' in driver.find_element('id', 'values').text
         for field in ('canvas', 'audio', 'webgl'):
             value = driver.find_element('id', field + 'State').text
             assert value == '两次一致' or (field == 'webgl' and value == '不可用'), (target, field, value)
         driver.find_element('id', 'clearCheck').click()
+        assert not driver.find_elements('css selector', '#fontRows tr')
         assert not driver.find_element('id', 'report').is_displayed()
     print('On-demand local and site measurements passed', flush=True)
 
@@ -734,8 +743,94 @@ def check_fallback(driver, url, server):
                             ('fresh.test', 'Asia/Shanghai')]:
             first, _, _ = visit(host)
             assert first['timezone'] == value, (host, first, value)
-    print('Exit zone changes, fixed group, explicit override and disable passed', flush=True)
+    for mode, independent, expected in [('personal', False, 'Asia/Shanghai'),
+                                        ('custom', False, 'America/Los_Angeles'),
+                                        ('strict', True, 'America/Los_Angeles'),
+                                        ('site', True, 'America/Los_Angeles')]:
+        driver.switch_to.window(settings)
+        status = driver.execute_async_script("""
+          const [mode, independent, done] = arguments, {api} = MoeUI;
+          (async () => {
+            const config = MoeRules.defaults(), custom = 'g_' + 'a'.repeat(32);
+            config.groups.personal.timezone = 'Asia/Shanghai';
+            config.groups[custom] = {...config.groups.reading, name:'Custom'};
+            config.rules = [{host:'portal.test',match:'domain',group:'reading'},
+              {host:'a.b.portal.test', match:'exact',group:custom, timezone:'Europe/London'},
+              {host:'assets.test', match:'domain',group:custom}];
+            const exitZone = {groups:['reading', custom], fallback:independent,
+              url:'https://portal.test/zone', zone:'America/Los_Angeles'};
+            await api.storage.local.set({exitZone, config, fallback:mode === 'custom' ? custom : mode});
+            const state = await api.runtime.sendMessage({type:'refresh'});
+            done(state.error || state.protection);
+          })().catch(e => done(e.message));
+        """, mode, independent)
+        assert status == 'normal', status
+        wait.until(lambda d: len(d.find_elements('css selector', '#zoneGroups input:checked')) == 2
+                   and element('zoneFallback').is_selected() == independent)
+        driver.switch_to.window(site)
+        for host, value in [('portal.test', 'America/Los_Angeles'), ('a.b.portal.test', 'Europe/London'),
+                            ('s1.assets.test', 'America/Los_Angeles'), ('fresh.test', expected)]:
+            first, _, _ = visit(host)
+            assert first['timezone'] == value, (host, mode, first, value)
+    print('Multi-group exit zone, custom and independent fallback, fixed override passed', flush=True)
 
+
+def check_group_isolation(driver, url, server):
+    open_page(driver, url + '/options.html')
+    wait = WebDriverWait(driver, 15)
+    settings = driver.current_window_handle
+    driver.switch_to.new_window('tab')
+    site = driver.current_window_handle
+
+    def configure(group):
+        driver.switch_to.window(settings)
+        status = driver.execute_async_script("""
+          const [group, done] = arguments, {api} = MoeUI;
+          (async () => {
+            const config = MoeRules.defaults();
+            config.rules = [{host:'portal.test',match:'domain',group:'reading'}];
+            const domainLists = MoeLists.serialize([{name:'cdn.list', group, text:'+.assets.test'}]);
+            await api.storage.local.set({config,domainLists,exitZone:null,fallback:'native'});
+            const state = await api.runtime.sendMessage({type:'refresh'});
+            done(state.error || state.protection);
+          })().catch(e => done(e.message));
+        """, group)
+        assert status == 'normal', status
+
+    def toggle(enabled):
+        driver.switch_to.window(settings)
+        button = wait.until(lambda d: d.find_element('id', 'toggleIsolation')
+                            if d.find_element('id', 'toggleIsolation').is_enabled() else None)
+        button.click()
+        wait.until(lambda d: button.is_enabled() and
+                   ('关闭隔离' if enabled else '开启隔离') in button.text)
+        badge = driver.find_element('id', 'isolationState').text
+        assert badge == ('已开启' if enabled else '已关闭'), badge
+
+    def visit(allowed):
+        driver.switch_to.window(site)
+        driver.get('http://a.b.portal.test:%d/' % server.server_port)
+        server.asset = None
+        success = driver.execute_async_script("""
+          const done = arguments[0];
+          fetch('http://s1.assets.test:' + location.port + '/asset', {mode:'no-cors'})
+            .then(() => done(true), () => done(false));
+        """)
+        assert success == allowed and bool(server.asset) == allowed, (allowed, success, server.asset)
+        driver.get('http://s1.assets.test:%d/' % server.server_port)
+        assert driver.execute_script('return !!window.first')
+
+    configure('personal')
+    visit(True)
+    toggle(True)
+    visit(False)
+    configure('reading')
+    visit(True)
+    configure('personal')
+    visit(False)
+    toggle(False)
+    visit(True)
+    print('Cross-group requests, list regrouping, direct navigation and disable passed', flush=True)
 
 
 def check_navigation(driver, url, server):
@@ -1006,4 +1101,5 @@ if __name__ == '__main__':
                     check_tracking(driver, url, probe)
                     check_navigation(driver, url, probe)
                     check_fallback(driver, url, probe)
+                    check_group_isolation(driver, url, probe)
         probe.shutdown()

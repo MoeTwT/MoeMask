@@ -124,7 +124,7 @@ test('an alarm and manual check share one lookup, late responses cannot revive d
 
 test('fallback uses fixed or UTC, preserves site overrides and never changes the other group', () => {
   const config = MoeRules.defaults();
-  const effective = saved => MoeExitZone.effective(config, saved)?.value;
+  const effective = saved => MoeExitZone.effective(config, saved)?.groups.reading;
   assert.equal(effective(null), undefined);
   assert.equal(effective(settings), 'UTC');
   config.groups.personal.timezone = 'Asia/Shanghai';
@@ -249,10 +249,61 @@ test('only configured groups may start or continue an exit lookup', async () => 
   data.config = MoeRules.defaults();
   data.config.groups[group] = {...data.config.groups.personal, name:'第三组'};
   assert.ok((await send(custom)).ok);
-  assert.equal(MoeExitZone.effective(data.config, data.exitZone).group, group);
+  assert.equal(MoeExitZone.effective(data.config, data.exitZone).groups[group], 'Pacific/Auckland');
   delete data.config.groups[group];
   assert.equal(MoeExitZone.effective(data.config, data.exitZone), null);
   await events.startup();
   assert.equal((await send(check)).ok, false);
   assert.equal(calls.length, 1);
+});
+
+test('one lookup for many groups and default protection, with per-group fixed backups', async () => {
+  const config = MoeRules.defaults();
+  const custom = 'g_' + '1'.repeat(32);
+  config.groups[custom] = {...config.groups.personal, name:'Custom'};
+  config.groups.personal.timezone = 'Asia/Shanghai';
+  config.groups.reading.timezone = 'Asia/Tokyo';
+  const {data, calls, send} = setup({config, fallback:'personal', exitZone:settings});
+  assert.deepEqual(MoeExitZone.selection(data.exitZone).groups, ['reading']);
+  const targets = {groups:['reading', custom], fallback:true, urls:[settings.url]};
+  const effective = (mode, saved = targets) => MoeExitZone.effective(config, saved, mode);
+  assert.deepEqual(effective('personal'), {
+    groups:{reading:'Asia/Tokyo', [custom]:'UTC'}, fallback:'Asia/Shanghai',
+  });
+  assert.equal(effective('strict').fallback, 'UTC');
+  assert.equal(effective('site').fallback, 'UTC');
+  assert.equal(effective('native').fallback, null);
+  assert.deepEqual(MoeRules.groupUsage(custom, {config, exitZone:targets}), ['出口时区']);
+  assert.ok((await send({type:'setExitZone', settings:targets})).ok);
+  assert.equal(calls.length, 1);
+  assert.equal(data.exitZone.group, undefined);
+  assert.deepEqual(effective('personal', data.exitZone), {
+    groups:{reading:'Pacific/Auckland', [custom]:'Pacific/Auckland'}, fallback:'Pacific/Auckland',
+  });
+  assert.equal(config.groups.personal.timezone, 'Asia/Shanghai');
+  assert.equal(config.groups.reading.timezone, 'Asia/Tokyo');
+  const restarted = setup(data);
+  await restarted.events.startup();
+  assert.equal(restarted.calls.length, 0);
+  assert.deepEqual(data.exitZone.groups, targets.groups);
+});
+
+test('default-only lookups pause when protection is disabled, malformed scopes never send a request', async () => {
+  const {data, calls, send} = setup({fallback:'native'});
+  const change = fields => send({type:'setExitZone',settings:{urls:[settings.url],...fields}});
+  for (const fields of [{groups:[]}, {groups:[], fallback:true}, {groups:['reading','reading']},
+    {groups:['reading','native']}, {groups:['reading','g_' + 'd'.repeat(32)]},
+    {groups:['reading'], fallback:1}, {groups:'personal'}, {groups:['__proto__']}]) {
+    assert.ok((await change(fields)).error);
+  }
+  assert.equal(calls.length, 0);
+  data.fallback = 'site';
+  assert.ok((await change({groups:[],fallback:true})).ok);
+  assert.equal(calls.length, 1);
+  data.fallback = 'native';
+  assert.equal((await send(check)).ok, false);
+  assert.equal(calls.length, 1);
+  data.fallback = 'strict';
+  assert.ok((await send(check)).ok);
+  assert.equal(calls.length, 2);
 });

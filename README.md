@@ -49,14 +49,25 @@ From v0.6.4, choose **New group**, name it, configure its preferences and click 
 
 To delete a custom group, first reassign any site rules, domain lists, default protection or time zone checks that use it. Click **Delete group**, then **Save groups**. **Undo changes** discards unsaved group edits. Importing a backup cannot remove a group still used by separately stored settings. Renaming a group preserves its identity and stable media adjustments.
 
+## Font exposure and cross-group requests
+
+- Under **Fingerprint protection → Font fingerprinting**, select **Restrict local font probing** for a group or site, save and reload. This is independent of the body font. Strict presets also limit local fonts. Scripts lose access to local font enumeration where available and to JavaScript font loads using `local()`. Canvas text falls back to generic or page-declared fonts. Charts and editors may render differently.
+- Open **Fingerprint check**, choose an authorized tab and start a check. The report compares eight names in the extension and on the page via local loads and text width. It sends no baseline or font list to the page. An alias can produce a match. A negative result cannot rule out detection through CSS, layout, workers or unprotected frames.
+- **Cross-group request isolation** is opt-in and needs access to all HTTP and HTTPS sites. It blocks third-party subrequests between different groups, including embeds. Direct visits, same-site traffic, native exceptions and ungrouped sites stay outside this policy. Only a grouped default joins isolation. The browser matches the immediate initiator as a domain tree, so exact source rules cover descendants and subdomain-only source rules include the apex. Targets use the normal rule scope. Tracker exceptions do not override isolation.
+- Put trusted assets in the same group if login or playback fails. If the browser rejects a large rule set, check the settings warning. Previous blocks may still apply. Isolation does not change routing, separate cookies or guarantee a single public IP.
+
 ## Match the time zone to your network exit
 
-Chrome and Firefox can use a time zone lookup service for **one group**. This is off by default. Importing a configuration does not enable network checks.
+Chrome and Firefox can use a time zone lookup service for **multiple groups and unmatched sites**. This is off by default. Importing a configuration does not enable network checks.
 
-1. Give the group a fixed time zone to use as a fallback and save it. Other groups keep their own settings.
-2. Under **Follow exit time zone**, choose that group and enter one to four trusted HTTPS endpoints on different hosts, one per line. New installations have no prefilled provider. Upgrading keeps your existing address. Click **Save and check** and grant access to the selected hosts.
+In v0.7.0, all selected groups share one lookup result. Select groups that actually use the same exit. To keep one group fixed, leave it unchecked. A previously saved single group stays selected after the upgrade.
+
+For unmatched sites, choose **Default protection → Follow group** to inherit a selected group's full profile. To override only the time zone, first enable a default mode, then check **Use the exit time zone for unmatched sites independently of their group**. This also works with stable media and strict modes. Disabling default protection pauses this override. A manual site rule or domain list always takes precedence.
+
+1. Give each selected group a fixed time zone to use as a fallback and save it. Other groups keep their own settings.
+2. Under **Follow exit time zone**, select the groups and enter one to four trusted HTTPS endpoints on different hosts, one per line. New installations have no prefilled provider. Upgrading keeps your existing address. Click **Save and check** and grant access to the selected hosts.
 3. After changing networks, use **Check now** or choose **Fingerprint preferences → Recheck exit time zone** in the popup. Reload existing pages after the result changes. Explicit site settings, including the system time zone, take priority. Lists and default protection that inherit the group also inherit its time zone.
-4. Disable automatic checks to restore the group's saved time zone and clear the local check settings and cache. You can revoke the endpoint permissions separately.
+4. Disable automatic checks to restore the saved time zones and clear the local check settings and cache. You can revoke the endpoint permissions separately.
 
 ### Host your own lookup service
 
@@ -81,7 +92,7 @@ If Cloudflare rejects the repository URL, expand **Invalid repository URL? Copy 
 | Keep native | Leaves site preferences unchanged. Global WebRTC and tracker settings still apply. |
 | Follow group | Inherits all current and future preferences from that group, including its identity for cross-group warnings. |
 | Stable media per site | Adjusts selected Canvas, WebGL and audio readings per hostname. Keeps native browser, OS and language values. |
-| Strict protection | Adds Client Hints restrictions, blocks new workers and frames, and restricts connections to the same origin. This can disrupt sign-in, payments and video. |
+| Strict protection | Restricts local font probes and Client Hints, blocks new workers and frames, and restricts connections to the same origin. This can disrupt sign-in, payments and video. |
 
 The order is **manual rules → domain lists → default protection**. An explicit native rule excludes a site from default protection. The popup and local fingerprint check show the source of a match. Standalone media and strict modes have no group identity. Frames and resources match their own destinations, so an external CDN may still get default protection when the main site has a native exception.
 
@@ -125,7 +136,7 @@ Expand **Privacy templates**, preview a template, apply it to the form, review t
 | --- | --- | --- |
 | Standard | Stable Canvas, WebGL and audio readings per site. Client Hints follow fingerprint preferences. | Allows workers and keeps the site's resource policy. |
 | Enhanced | Adds Client Hints restrictions and allows only same-origin frames. | May disrupt third-party sign-in, verification challenges and video. |
-| Strict | Keeps stable media per site, restricts Client Hints and new workers, blocks frames and limits connections to the same origin. | May affect editing, payments and calls. Existing workers, cross-origin images and scripts may still work. |
+| Strict | Keeps stable media per site, restricts local font probes, Client Hints and new workers, blocks frames and limits connections to the same origin. | May affect editing, payments and calls. Existing workers, cross-origin images and scripts may still work. |
 
 ## Protection status and recovery
 
@@ -212,7 +223,7 @@ Media protection is off by default. Each site can override its group. The two st
 
 - **Stable per site** uses the matching rule and actual hostname. Subdomains under one rule can get different adjustments. Port, path and protocol have no effect. Switching rules can change the result.
 - **Stable per group** shares adjustments within a group. Renaming the group preserves them. Sites in the same group may find it easier to link visits.
-- **Strict protection** enables the six restrictions listed below and leaves **Network and scripts** unchanged. It may disrupt sign-in, maps, games, audio or exports.
+- **Strict protection** enables the seven restrictions listed below and leaves **Network and scripts** unchanged. It may disrupt sign-in, maps, games, audio or exports.
 
 MoeMask generates a random key locally and keeps it separate from your configuration. Adjustments normally survive reloads and restarts. Reinstallation, clearing extension data or importing settings in another browser can produce different results. Exports exclude the key.
 
@@ -228,6 +239,7 @@ MoeMask generates a random key locally and keeps it separate from your configura
 
 | Control | Effect | Limits and compatibility |
 | --- | --- | --- |
+| Font fingerprinting | Limits local font queries and named font measurements in supported page scripts. | CSS, layout and workers can still expose fonts. |
 | Client Hints | Restricts `navigator.userAgentData` and high-entropy values. Removes common UA, device memory and size hints plus negotiation headers such as `Accept-CH` and `Critical-CH`. | Rules follow the request destination and include authorized subresources. Third parties and requests without initiator access may escape coverage. Absent Firefox APIs stay absent. |
 | Worker | Restricts new Workers, SharedWorkers and service worker registration. Adds a `worker-src` policy. | Existing workers and registrations remain. Offline functionality and background computation may break. |
 | iframe | Matching frames get preferences based on their own URLs. Same-origin-only and blocked frames also use `frame-src`. | Third-party access requires permission. Blank pages, `srcdoc` and cache restores may behave differently. Blocking can affect sign-in, challenges or video. |

@@ -4,17 +4,17 @@
 // second source of truth, and it cannot grant permissions or change global settings.
 globalThis.MoeTemplates = (() => {
   const tr = globalThis.MoeI18n?.t ?? (message => message);
-  const media = {canvas: 'site', webgl: 'site', audio: 'site'};
+  const media = {localFonts: '', canvas: 'site', webgl: 'site', audio: 'site'};
   const presets = Object.freeze({
     standard: Object.freeze({...media, hints: '', workers: '', frames: '', resources: ''}),
     enhanced: Object.freeze({...media, hints: 'block', workers: '', frames: 'same', resources: ''}),
-    strict: Object.freeze({...media, hints: 'block', workers: 'block', frames: 'block', resources: 'same'}),
+    strict: Object.freeze({...media, localFonts: 'block', hints: 'block', workers: 'block', frames: 'block', resources: 'same'}),
   });
   const names = {standard: tr('标准'), enhanced: tr('增强'), strict: tr('严格')};
   const descriptions = {
     standard: tr('设备提示随指纹偏好联动。允许后台线程，按网址保护匹配的框架，沿用站点的网络策略。'),
     enhanced: tr('限制设备提示，仅允许同源框架。保留后台线程和站点的网络策略。第三方登录或视频可能失效。'),
-    strict: tr('限制设备提示，阻止新建后台线程和加载框架，仅允许同源连接。跨域脚本和图片仍可加载，已有线程仍可运行。登录、视频和在线编辑可能失效。'),
+    strict: tr('限制本地字体探测和设备提示，阻止新建后台线程和加载框架，仅允许同源连接。跨域脚本和图片仍可加载，已有线程仍可运行。登录、视频和在线编辑可能失效。'),
   };
   const controls = new Map();
   const pending = new Map();

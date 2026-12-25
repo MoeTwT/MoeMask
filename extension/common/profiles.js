@@ -6,7 +6,7 @@ globalThis.MoeProfiles = (() => {
   const tr = globalThis.MoeI18n?.t ?? (message => message);
   const {fingerprints, identity, patterns} = MoeRules;
   const scriptFields = ['screen', 'timezone', 'cpu', 'memory', 'touch',
-    'hints', 'workers', 'canvas', 'webgl', 'audio'];
+    'hints', 'workers', 'localFonts', 'canvas', 'webgl', 'audio'];
   const media = ['canvas', 'webgl', 'audio'];
   const fixedScopes = ['site', 'group'];
   const file = (field, value) => 'profiles/' + field + '-' + value.replaceAll('/', '_') + '.js';

@@ -78,3 +78,63 @@
   });
   render(true).catch(fail);
 })();
+
+// Cross-group rules have their own opt-in and remain independent of trackers.
+(() => {
+  const tr = globalThis.MoeI18n?.t ?? (message => message);
+  const {api, $} = MoeUI;
+  const toggle = $('toggleIsolation'), badge = $('isolationState'), note = $('isolationMessage');
+  let enabled, busy = false, revision = 0;
+
+  function failure(error) {
+    badge.textContent = tr('需处理');
+    badge.classList.add('warning');
+    note.textContent = error.message;
+    note.classList.add('error');
+  }
+
+  async function render(type = 'status') {
+    const token = ++revision;
+    const {isolation} = await api.runtime.sendMessage({type});
+    if (token !== revision) return;
+    enabled = isolation.enabled;
+    badge.textContent = isolation.error ? tr('需处理') : isolation.active ? tr('已开启') : enabled ? tr('等待分组') : tr('已关闭');
+    badge.classList.toggle('warning', Boolean(isolation.error));
+    toggle.textContent = enabled ? tr('关闭隔离') : tr('开启隔离');
+    toggle.classList.toggle('primary', !enabled);
+    toggle.disabled = busy;
+    note.textContent = isolation.error || (enabled && !isolation.active ?
+      tr('尚无可隔离的分组组合。请为不同网站设置至少两个分组。') : '');
+    note.classList.toggle('error', Boolean(isolation.error));
+  }
+
+  toggle.onclick = async () => {
+    if (busy || enabled === undefined) return;
+    busy = toggle.disabled = true;
+    ++revision;
+    try {
+      if (!enabled) {
+        if (!MoeAccess.confirmAll()) return;
+        if (!await api.permissions.request({origins:MoeLists.all})) {
+          throw Error(tr('未获得网站权限，设置保持不变。'));
+        }
+      }
+      if (((await api.storage.local.get('groupIsolation')).groupIsolation === true) !== enabled) {
+        throw Error(tr('其他页面已更改拦截设置，请刷新后重试。'));
+      }
+      await api.storage.local.set({groupIsolation: !enabled});
+      await render('refresh');
+    } catch (error) {
+      failure(error);
+    } finally {
+      busy = toggle.disabled = false;
+    }
+  };
+  const update = () => { if (!busy) render().catch(failure); };
+  api.permissions.onRemoved.addListener(update);
+  api.permissions.onAdded.addListener(update);
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.groupIsolation || changes.config || changes.domainLists || changes.fallback)) update();
+  });
+  update();
+})();

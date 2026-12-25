@@ -76,12 +76,16 @@
         <h2 id="zoneTitle">跟随出口时区</h2>
         <span class="badge" id="zoneState">读取中</span>
       </div>
-      <p>只覆盖所选分组的显示时区。其他组保持原设置，单站时区优先。切换节点后可立即检测，已打开的网页需刷新。</p>
-      <div class="row zoneControls">
-        <label>自动检测的分组<select id="zoneGroup" disabled autocomplete="off"></select></label>
-        <button class="primary" id="zoneSave" disabled>保存并检测</button>
-        <button id="zoneCheck" hidden>立即检测</button>
-      </div>
+      <p>可多选分组，共用一次检测结果。单站时区优先。切换节点后可立即检测，已打开的网页需刷新。</p>
+      <fieldset id="zoneTargets" disabled>
+        <legend>自动检测的分组</legend>
+        <div id="zoneGroups"></div>
+        <label class="zoneDefault">
+          <input type="checkbox" id="zoneFallback" aria-describedby="zoneFallbackHint" autocomplete="off">
+          <span>单独让未匹配的网站跟随出口时区</span>
+        </label>
+        <p id="zoneFallbackHint"></p>
+      </fieldset>
       <div id="zoneDetails" hidden>
         <p>推荐使用自己的检测服务。<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/MoeTwT/MoeMask/tree/main/worker" target="_blank" rel="noopener noreferrer">部署到 Cloudflare ↗</a> 后，把返回时区名的 HTTPS 地址粘贴到下方。请确保它和目标网站使用同一出口。</p>
         <details class="coverage" id="workerSetup">
@@ -93,6 +97,10 @@
         </details>
         <label>检测地址 · 每行一个，最多 4 个不同主机<textarea rows="3" id="zoneUrl" autocomplete="off" spellcheck="false" dir="ltr" placeholder="https://your-worker.example.org/"></textarea></label>
         <p>保存后立即检测，之后约每 30 分钟轮流查询一家。服务能看到连接 IP，扩展不发送浏览网址、规则或 Cookie。支持纯文本时区名和含 timezone 的 JSON。检测失败时沿用上次结果，暂无结果时用分组时区或 UTC。</p>
+      </div>
+      <div class="row zoneControls">
+        <button class="primary" id="zoneSave" disabled>保存并检测</button>
+        <button id="zoneCheck" hidden>立即检测</button>
       </div>
       <p id="zoneLast" hidden></p>
       <p id="zoneMessage" role="status"></p>
@@ -179,6 +187,19 @@
       </div>
       <p id="listStatus" role="status"></p>
       <div id="listRows"></div>
+    </section>
+    <section id="isolation" class="card" aria-labelledby="isolationTitle">
+      <div class="row">
+        <h2 id="isolationTitle">跨分组请求隔离 <span id="isolationState" class="badge">检查中</span></h2>
+        <button id="toggleIsolation" disabled>开启隔离</button>
+      </div>
+      <p>阻止不同分组之间的第三方资源请求，包括脚本、图片、接口与嵌入页面。保留顶层导航和同站请求。需要所有 HTTP 和 HTTPS 网站权限，可能影响登录或播放。</p>
+      <details>
+        <summary>哪些请求会被隔离？</summary>
+        <p>按直接发起请求的页面或框架判断。发起端按最近的域名分组，精确规则包含子域，仅子域规则也包含主机本身。目标端保留原匹配范围。</p>
+        <p>默认保护仅在跟随分组时参与。原生与未分组网站不参与。跟踪拦截例外不适用于跨组隔离。此功能不会切换网络出口或隔离登录数据。</p>
+      </details>
+      <p id="isolationMessage" role="status"></p>
     </section>
     <section id="tracking" class="card" aria-labelledby="trackingTitle">
       <div class="row">

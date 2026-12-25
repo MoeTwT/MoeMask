@@ -79,14 +79,16 @@ test('only existing host permissions on ordinary loaded HTTP(S) tabs qualify', a
   }
 });
 
-test('site detection runs once in the main frame with no path or query and verifies the origin again', async () => {
+test('site detection runs once in the main frame with no path or query and verifies the origin again', async t => {
+  globalThis.location = {origin:'moz-extension://test'};
+  t.after(() => {delete globalThis.location;});
   let current = tab;
   let calls = 0;
   const api = {
     tabs: {get: async () => current},
     permissions: {contains: async () => true},
     scripting: {executeScript: async options => {
-      assert.deepEqual(options, {target: {tabId: 12, frameIds: [0]}, world: 'MAIN', func: MoeProbe, args: [origin]});
+      assert.deepEqual(options, {target: {tabId: 12, frameIds: [0]}, world: 'MAIN', func: MoeProbe, args: [origin, MoeCheck.families]});
       if (++calls === 2) current = {...tab, url: 'https://other.example.org/'};
       return [{frameId: 0, result: sample}];
     }},
@@ -238,4 +240,38 @@ test('site inspection reports the active default mode and distinguishes paused, 
   config.rules.push({host: status.host, match: 'exact', group: 'native'});
   assert.equal((await read()).summary[0][1], '原生');
   assert.doesNotMatch((await read()).summary[1][1], /缺少全站权限/);
+});
+
+test('font comparison reads a fixed sample only, avoids web fonts, and never asks for a font list', async () => {
+  const attempted = [], measured = [];
+  const probe = vm.runInNewContext('(' + MoeProbe.toString() + ')', {
+    location: {origin}, setTimeout, clearTimeout,
+    queryLocalFonts() { attempted.push('unexpected enumeration'); },
+    FontFace: class {
+      constructor(name, source) { attempted.push(source); this.source = source; }
+      async load() {
+        if (this.source.includes('Missing')) throw {name:'NetworkError'};
+        if (this.source.includes('Denied')) throw {name:'SecurityError'};
+      }
+    },
+    document: {fonts: [{family:'"Denied"'}], createElement: () => ({
+      getContext: () => ({measureText() {
+        measured.push(this.font);
+        return {width: this.font.includes('Present') ? 101 : 100};
+      }}),
+    })},
+  });
+  const fonts = await probe(origin, ['Present', 'Missing', 'Denied'], true);
+  assert.deepEqual(structuredClone(fonts), [[true,true],[false,false],['denied',null]]);
+  assert.deepEqual(attempted, ['local("Present")','local("Missing")','local("Denied")']);
+  assert.equal(measured.some(f => f.includes('Denied')), false);
+});
+
+test('website font results accept only known rows and validated signals, never site-supplied names', () => {
+  const fonts = MoeCheck.families.map(() => [false, true]);
+  fonts[1] = ['<script>', {name:'private'}];
+  fonts[2] = [true,false,1];
+  const rows = clean({...sample, fonts}).fonts;
+  assert.deepEqual(rows.slice(0,3), [[false,true],[null,null],[null,null]]);
+  assert.deepEqual(MoeCheck.cleanFonts([...fonts, [true,true]]), MoeCheck.families.map(() => [null,null]));
 });

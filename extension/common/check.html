@@ -54,6 +54,17 @@
         <dl id="consistency"></dl>
         <p>仅核对本次能读到的字段。差异可以来自浏览器设置或网站干预，读数相符也无法证明匿名。</p>
       </section>
+      <section class="card environment fontReport">
+        <div class="row">
+          <h2 id="fontTitle">字体泄露检测</h2>
+          <span id="fontSummary" class="badge"></span>
+        </div>
+        <table aria-labelledby="fontTitle">
+          <thead><tr><th scope="col">字体名称</th><th scope="col">扩展本地</th><th id="fontSite" scope="col">所选网页</th></tr></thead>
+          <tbody id="fontRows"></tbody>
+        </table>
+        <p>可见信号来自本地字体加载或 Canvas 文字宽度差异。字体别名也可能命中。未检出不代表没有安装，也无法排除 CSS 和页面布局探测。</p>
+      </section>
       <h2>重复采样</h2>
       <div id="samples"></div>
       <p>结果来自本次检测中的两次独立采样。摘要一致只表示这两次结果相同，无法据此判断是否匿名。不可用也可能是浏览器或设备不支持。</p>
@@ -73,6 +84,7 @@
       <summary>检测会读取什么？</summary>
       <ul>
         <li>读取浏览器标识、系统、语言、屏幕、时区、硬件和客户端提示，包括架构、位数及系统版本。另核对 CSS 媒体查询、Intl 语言、后台线程接口和当前页面的服务控制状态。</li>
+        <li>仅测试 8 个固定字体名，不枚举系统字体，不向网页提供扩展本地读数。</li>
         <li>分别创建测试画布、WebGL 2 场景和离线音频。仅比较样本摘要，不读取网页原有图像，不播放声音，也不使用麦克风。</li>
         <li>在选定标签页顶层运行，比较已有同源框架的 UA、平台、语言、屏幕、处理器和设备提示接口。网站可以察觉和干预检测。修改站点规则后，请先刷新该网站再检测。</li>
       </ul>
