@@ -617,6 +617,75 @@ def check_tracking(driver, url, server):
     print('Local tab analysis, navigation stop and clearing passed', flush=True)
 
 
+def check_login(driver, url, server, site):
+    # Use a disposable popup page. Re-run its module with the website
+    # focused to reproduce the toolbar's current-tab query and button click.
+    wait = WebDriverWait(driver, 12)
+    target = driver.current_url
+
+    def toggle(enable):
+        old = driver.find_element('tag name', 'body')
+        driver.switch_to.new_window('tab')
+        popup = driver.current_window_handle
+        open_page(driver, url + '/popup.html')
+        status = driver.execute_async_script("""
+          const [target, enable, done] = arguments, {api} = MoeUI;
+          (async () => {
+            const {id} = (await api.tabs.query({currentWindow:true})).find(t => t.url === target);
+            await api.tabs.update(id, {active:true});
+            await import(api.runtime.getURL('popup.js') + '?toolbar');
+            const box = document.getElementById('login');
+            const check = () => {
+              if (box.hidden) return setTimeout(check, 50);
+              if (box.open === enable) return done('incorrect sign-in state');
+              if (!enable && !document.getElementById('loginTime').textContent.includes(':')) return done('missing timer');
+              box.open = true;
+              document.getElementById('toggleLogin').click();
+              done('clicked');
+            };
+            check();
+          })().catch(e => done(e.message));
+        """, target, enable)
+        assert status == 'clicked', status
+        driver.switch_to.window(site)
+        wait.until(lambda d: d.execute_script('return document.readyState') == 'complete'
+                   and d.find_element('tag name', 'body') != old)
+        if popup in driver.window_handles:
+            driver.switch_to.window(popup)
+            driver.close()
+            driver.switch_to.window(site)
+
+    def probe(allowed):
+        server.observed = set()
+        ok = driver.execute_async_script("""
+          const done = arguments[0], origin = 'http://s1.assets.test:' + location.port;
+          Promise.all([fetch(origin + '/third-fetch', {mode:'no-cors'}).then(() => true, () => false),
+            new Promise(resolve => {
+              const frame = document.createElement('iframe');
+              frame.onload = frame.onerror = () => resolve();
+              frame.src = origin + '/third-login';
+              document.body.append(frame);
+              setTimeout(resolve, 1200);
+            })]).then(([ok]) => done(ok));
+        """)
+        assert ok == allowed and server.observed == ({'/third-fetch','/third-login'} if allowed else set()), (
+            allowed, ok, server.observed)
+        assert driver.execute_script('return guards.worker') == 'SecurityError'
+        check_csp(driver, 'img', '/blocked-image', 'img-src')
+
+    probe(False)
+    toggle(True)
+    probe(True)
+    driver.switch_to.new_window('tab')
+    driver.get(target)
+    probe(False)
+    driver.close()
+    driver.switch_to.window(site)
+    toggle(False)
+    probe(False)
+    print('Temporary login, same-site tab isolation, worker and site CSP, restore passed', flush=True)
+
+
 def check_fallback(driver, url, server):
     # Reuse the all-sites permission granted during the tracking test. The
     # first visit to fresh.test must already have both halves of its profile.
@@ -712,6 +781,7 @@ def check_fallback(driver, url, server):
     configure('strict', 7)
     assert visit('fresh.test') == native
     assert driver.execute_script('return window.guards.worker') == 'SecurityError'
+    check_login(driver, url, server, site)
     configure('native')
     assert visit('fresh.test') == native
     assert driver.execute_script('return window.guards.worker') == 'ok'

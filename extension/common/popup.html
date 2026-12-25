@@ -36,6 +36,12 @@
       <p id="ruleHint"></p>
       <p id="navigationState" hidden></p>
       <div id="sitePanel" hidden>
+        <details id="login" hidden>
+          <summary>临时登录 <span id="loginTime" dir="ltr"></span></summary>
+          <p>仅在此标签页为当前来源放行嵌入页面和跨域连接。静态阅读下也会允许脚本和表单。指纹保护和第三方拦截保持原设置。</p>
+          <p>离开此来源或 5 分钟后关闭。已加载的页面需刷新才能恢复限制。</p>
+          <button id="toggleLogin"></button>
+        </details>
         <div class="switch" id="siteGroups" role="group" aria-label="为此主机选择分组"></div>
         <p>切换分组会保留本站登录、Cookie 和本地数据。</p>
         <dl>

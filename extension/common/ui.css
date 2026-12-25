@@ -381,3 +381,10 @@ dialog::backdrop { background: #1e1b3652; }
 #startupMessage:empty { display: none; }
 #zoneLast { overflow-wrap: anywhere; }
 #zoneLast.warning { color: #a53947; }
+
+#login { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--wash); }
+#login summary { font-weight: 600; }
+#loginTime { font-variant-numeric: tabular-nums; }
+#login.active { background: #ffede4; }
+#login.active summary { color: #8d3718; }
+#toggleLogin { margin-top: 8px; width: 100%; }

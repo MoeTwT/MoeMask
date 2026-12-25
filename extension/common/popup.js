@@ -5,7 +5,7 @@
   const {api, $, run, read, save, grant, hasPermission, ruleName, sync} = MoeUI;
   const {node, fingerprintLabels, hasOverrides, describe} = MoeUI;
   const {guardLabels, guardKeys, guardSummary} = MoeUI;
-  let host, tabId, config, choice, defaultPending;
+  let host, origin, tabId, config, choice, defaultPending, loginTimer;
 
   const manifest = api.runtime.getManifest();
   const firefox = Boolean(manifest.browser_specific_settings?.gecko);
@@ -75,6 +75,42 @@
     $('guardList').replaceChildren(...rows);
   }
 
+  function showLogin(state) {
+    clearInterval(loginTimer);
+    const box = $('login'), button = $('toggleLogin'), time = $('loginTime');
+    const active = Boolean(state.loginUntil);
+    box.hidden = !state.loginAvailable && !active;
+    box.classList.toggle('active', active);
+    box.open = active;
+    time.textContent = '';
+    button.textContent = active ? tr('立即恢复并刷新') : tr('放行 5 分钟并刷新');
+    button.onclick = () => run(async () => {
+      button.disabled = true;
+      try {
+        const ok = await api.runtime.sendMessage({type:'setLogin', tabId, origin, enable: !active});
+        if (!ok) {
+          await render('status');
+          throw Error(tr('临时登录状态已变更或操作失败，请检查当前页面。'));
+        }
+        window.close();
+      } finally { button.disabled = false; }
+    });
+    if (active) {
+      const tick = () => {
+        const remaining = Math.ceil((state.loginUntil - Date.now()) / 1000);
+        if (remaining <= 0) {
+          clearInterval(loginTimer);
+          time.textContent = tr('已到期，请刷新网页');
+          // Keep the restore action until the background confirms removal.
+        } else {
+          time.textContent = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+        }
+      };
+      loginTimer = setInterval(tick, 1000);
+      tick();
+    }
+  }
+
   async function render(type) {
     const state = await sync(type, tabId);
     if (!host) return;
@@ -107,6 +143,7 @@
       !rule ? tr('未匹配规则。选择分组可为此主机添加规则。') :
       rule.match === 'list' ? tr('规则集 · ') + source.name :
       (exact ? tr('精确匹配') : tr('域名匹配')) + ' · ' + ruleName(rule);
+    showLogin(state);
     const options = $('siteGroups');
     options.replaceChildren();
     for (const [id, group] of Object.entries({native: {name: tr('原生')}, ...config.groups})) {
@@ -125,6 +162,7 @@
       (state.languageReady ? tr(' · 已注册，刷新后验证') : tr(' · 未就绪')) : tr('原生');
     showFingerprint(state.fingerprintReady);
     showGuard(state.fingerprintReady && !state.error, permitted);
+    if (state.loginUntil) $('guardState').textContent = tr('临时登录中 · 下方为原设置');
     $('resetSite').hidden = !exact;
     $('grantSite').hidden = permitted;
     $('grantSite').textContent = defaultPending ? tr('前往默认保护设置') : tr('授权此规则');
@@ -179,6 +217,7 @@
     if (/^https?:\/\//.test(tab?.url ?? '')) {
       try {
         host = MoeRules.normalizeHost(new URL(tab.url).hostname);
+        origin = new URL(tab.url).origin;
         tabId = tab.id;
       } catch { /* Unsupported host. Keep the global controls available. */ }
     }

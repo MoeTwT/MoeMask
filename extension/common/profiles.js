@@ -91,10 +91,9 @@ globalThis.MoeProfiles = (() => {
     return seeds;
   }
 
-  function preferences(config, rule, granted, browserUA, seeds) {
+  function documentProfile(prefs, browserUA) {
     const result = {js: [], headers: [], policy: [], hints: false, frames: false};
-    if (!granted || rule.group === 'native') return result;
-    const prefs = {...config.groups[rule.group], ...rule};
+    if (!prefs) return result;
     result.frames = prefs.frames !== 'top';
     const persona = identity(prefs.ua || '', prefs.os || '', browserUA);
     // A native UA-CH platform or brand would contradict the selected UA.
@@ -110,6 +109,13 @@ globalThis.MoeProfiles = (() => {
       result.headers.push({header: 'User-Agent', operation: 'set', value: persona.ua});
       result.js.push(file('identity', persona.key));
     }
+    return result;
+  }
+
+  function preferences(config, rule, granted, browserUA, seeds) {
+    if (!granted || rule.group === 'native') return documentProfile(null);
+    const prefs = {...config.groups[rule.group], ...rule};
+    const result = documentProfile(prefs, browserUA);
     for (const field of scriptFields) {
       if (field === 'timezone' && prefs.timezone && !Object.hasOwn(fingerprints.timezone, prefs.timezone)) {
         if (!MoeExitZone.zones.includes(prefs.timezone)) throw Error(tr('未知时区'));
@@ -361,5 +367,10 @@ globalThis.MoeProfiles = (() => {
     return {scripts, headers, active};
   }
 
-  return Object.freeze({presets, plan, deriveSeeds});
+  function loginHeaders(choice, browserUA) {
+    const workers = choice.resources === 'static' ? 'block' : choice.workers;
+    const node = documentProfile({...choice, frames: '', resources: '', workers}, browserUA);
+    return changes(node, 'main_frame');
+  }
+  return Object.freeze({presets, plan, deriveSeeds, loginHeaders});
 })();

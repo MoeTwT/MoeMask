@@ -866,5 +866,13 @@
   "（跟随内核）": " (engine matched)",
   "原配置与本机内核不符，已自动使用上方标识。原配置保留，操作系统设置不变。": "The saved browser differs from this engine. The identifier above applies here. Your saved profile and OS setting are unchanged.",
   "更改标识不会改变内核。浏览器预设跟随本机内核，版本号固定。浏览器与系统都选原生时保留原始 UA。": "Changing the identifier cannot change the engine. Presets match this engine and use a fixed version. Set both browser and OS to native to keep the original UA.",
-  "分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。网页字体只改变显示。可在「防止指纹读取」单独限制脚本探测本地字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。": "Resolution affects only some script readings. CSS queries and window size can reveal the real screen. Page font changes styling only. Use fingerprint protection to limit local font probes. Time zones affect selected date and time APIs. Memory changes require deviceMemory."
+  "分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。网页字体只改变显示。可在「防止指纹读取」单独限制脚本探测本地字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。": "Resolution affects only some script readings. CSS queries and window size can reveal the real screen. Page font changes styling only. Use fingerprint protection to limit local font probes. Time zones affect selected date and time APIs. Memory changes require deviceMemory.",
+  "临时登录": "Temporary sign-in",
+  "仅在此标签页为当前来源放行嵌入页面和跨域连接。静态阅读下也会允许脚本和表单。指纹保护和第三方拦截保持原设置。": "Allow frames and cross-origin connections for this origin in this tab only. Static reading also allows scripts and forms. Fingerprint settings and third-party blocking stay in effect.",
+  "离开此来源或 5 分钟后关闭。已加载的页面需刷新才能恢复限制。": "Ends when you leave this origin or after 5 minutes. Reload open pages to restore restrictions.",
+  "立即恢复并刷新": "Restore and reload now",
+  "放行 5 分钟并刷新": "Allow for 5 minutes and reload",
+  "临时登录状态已变更或操作失败，请检查当前页面。": "Sign-in access changed or failed. Check the current page.",
+  "已到期，请刷新网页": "Expired. Reload this page.",
+  "临时登录中 · 下方为原设置": "Sign-in active · Saved settings below"
 }

@@ -31,6 +31,10 @@ The browser reads the [Chrome XML](https://raw.githubusercontent.com/MoeTwT/MoeM
 
 ## Quick start
 
+**Temporary sign-in (v0.7.2)**. If a sign-in box is blank and the current profile restricts frames or connections, open the popup and choose **Temporary sign-in → Allow for 5 minutes and reload**. This relaxes MoeMask’s document policy for the exact scheme, host and port in this tab. Embedded pages and cross-origin connections can load. Static reading also lets scripts run and forms submit. Third parties may see your IP. Site policies, fingerprint settings, worker restrictions and third-party blocking still apply and may prevent some sign-ins.
+
+Choose **Restore and reload now** after signing in. Leaving this origin, closing the tab or reaching the five-minute limit ends the exception for future loads. Reload already open documents to restore their restrictions. The timer leaves forms intact. Saved rules and cookies are unchanged by this control.
+
 From v0.7.1 browser presets match the installed engine. Chromium uses Chrome 158 and Firefox uses Firefox 161. Importing a profile from the other family keeps the saved settings but automatically uses the matching preset for page scripts and request headers. A preset cannot replace Blink or Gecko. To retain the actual browser version, leave both browser and OS native. Reload existing tabs after updating.
 
 **Choose your interface language.** From v0.6.6, MoeMask opens in English by default. Use **Interface language** at the top of Settings to switch between English, Simplified Chinese, Russian and Persian. Save pending edits first. Confirming the switch reloads Settings and discards unsaved changes. Reopen the popup or reload other extension pages to see the new language.

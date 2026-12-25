@@ -1,7 +1,7 @@
 'use strict';
 
 if (typeof importScripts === 'function' && typeof location !== 'undefined') importScripts('i18n.js');
-if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js', 'exit-zone.js');
+if (typeof importScripts === 'function') importScripts('psl.js', 'rules.js', 'compiled.js', 'lists.js', 'hints.js', 'isolation.js', 'profiles.js', 'tracking.js', 'navigation.js', 'exit-zone.js', 'login.js');
 if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) importScripts('accelerate.js');
 
 (() => {
@@ -21,6 +21,8 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     queue = result.catch(() => {});
     return result;
   }
+
+  const login = api.alarms && globalThis.MoeLogin?.start(api, enqueue);
 
   // Persistent registrations must survive a sleeping worker. Keep matching
   // entries in place while reconciling changes to other sites.
@@ -87,14 +89,14 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     return wanted.every(rule => actual.has(rule.id) && signature(actual.get(rule.id)) === signature(rule));
   }
 
-  // Session rules are reserved for Chrome's startup hold. A sleeping
-  // service worker must leave them alone until the rules actually change.
+  // Startup reconciliation must leave per-tab login rules alone.
+  const startupRules = async () => (await dnr.getSessionRules()).filter(r => !globalThis.MoeLogin?.own(r));
   async function setReady(ready = []) {
     if (!globalThis.MoeAccelerate) return;
-    const old = await dnr.getSessionRules();
+    const old = await startupRules();
     if (sameHeaders(old, ready)) return;
     await dnr.updateSessionRules({removeRuleIds: old.map(r => r.id), addRules: ready});
-    if (!sameHeaders(await dnr.getSessionRules(), ready)) throw Error(tr('启动规则校验失败'));
+    if (!sameHeaders(await startupRules(), ready)) throw Error(tr('启动规则校验失败'));
   }
 
   async function install(plan, progress) {
@@ -106,6 +108,7 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
         throw Error(tr('网络规则超限'));
       }
       await setReady();
+      await login?.reset();
       // Updating DNR is atomic. If rejected, the old scripts are still untouched.
       await dnr.updateDynamicRules({removeRuleIds: current.map(r => r.id), addRules: plan.headers});
       current = await headers();
@@ -356,13 +359,16 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     return true;
   }
 
-  async function apply(tab, cleanup = false, inspectOnly = false) {
+  async function apply(tab, cleanup = false, inspectOnly = false, forLogin = false) {
     const {config, granted, error} = context;
     const state = {fontApplied: false, languageReady: false, fingerprintReady: false, error};
     let font;
     let hostname;
     if (/^https?:\/\//.test(tab.url ?? '')) {
-      hostname = new URL(tab.url).hostname;
+      const current = new URL(tab.url);
+      hostname = current.hostname;
+      const entry = login?.get(tab.id);
+      if (entry?.origin === current.origin) state.loginUntil = entry.until;
       state.host = hostname;
       const listIndex = context.lists?.lookup(hostname.replace(/\.$/, ''));
       const item = context.lists?.items[listIndex];
@@ -381,6 +387,10 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
           if ((state.fallback && context.zone?.fallback) ||
               (context.zone?.groups[choice.group] && !Object.hasOwn(choice.rule, 'timezone'))) {
             state.exitTimezone = choice.timezone;
+          }
+          if (login && !error && (['same', 'block'].includes(choice.frames) || choice.resources)) {
+            state.loginAvailable = true;
+            if (forLogin) state.loginAction = MoeProfiles.loginHeaders(choice, globalThis.navigator?.userAgent ?? '');
           }
           font = choice.font;
           state.fingerprintReady = Boolean(context.active[index] && !error);
@@ -541,8 +551,37 @@ if (typeof importScripts === 'function' && globalThis.chrome?.runtime?.getURL) i
     return state;
   }
 
+  async function setLogin({tabId, origin, enable}) {
+    if (!login || !Number.isInteger(tabId) || typeof enable !== 'boolean') return false;
+    if (enable && !context) await load();
+    const tab = await api.tabs.get(tabId);
+    const matches = t => t.active && t.url?.startsWith(origin + '/') && !t.pendingUrl;
+    if (!matches(tab)) return false;
+    if (enable) {
+      const state = await apply(tab, false, true, true);
+      if (state.error || !state.loginAvailable) return false;
+      await login.open(tabId, origin, state.loginAction);
+    } else {
+      const entry = login.get(tabId);
+      if (entry && entry.origin !== origin) return false;
+      await login.close(tabId);
+    }
+    try {
+      if (!matches(await api.tabs.get(tabId))) throw Error('Tab changed');
+      await api.tabs.reload(tabId);
+      return true;
+    } catch {
+      if (enable) await login.close(tabId);
+      return false;
+    }
+  }
+
   api.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== api.runtime.id) return;
+    if (message.type === 'setLogin' && sender.url === api.runtime.getURL('popup.html')) {
+      enqueue(() => setLogin(message)).then(reply, () => reply(false));
+      return true;
+    }
     if (message.type === 'linkCheck' && sender.tab && sender.frameId === 0 &&
         /^https?:\/\//.test(sender.url) && typeof message.host === 'string' && message.host.length <= 254) {
       enqueue(async () => {
