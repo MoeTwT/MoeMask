@@ -3,9 +3,9 @@
     "moemask@moetwt.github.io": {
       "updates": [
         {
-          "version": "0.6.6",
-          "update_link": "https://github.com/MoeTwT/MoeMask/releases/download/v0.6.6/MoeMask-firefox-0.6.6.xpi",
-          "update_hash": "sha256:e9386275a6f6002df7c8a414766c32b7f9744e0ec03563cc01a46a79466636ce",
+          "version": "0.7.0",
+          "update_link": "https://github.com/MoeTwT/MoeMask/releases/download/v0.7.0/MoeMask-firefox-0.7.0.xpi",
+          "update_hash": "sha256:b98307ef8964128a1b53cf20db3e6ee6469a0facac4c06ddd59bb6a674e8fad7",
           "applications": {
             "gecko": {
               "strict_min_version": "140.0"
