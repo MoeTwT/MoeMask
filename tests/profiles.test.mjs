@@ -177,3 +177,23 @@ test('network policies append only to matched documents and leave resource respo
     assert.deepEqual(MoeProfiles.plan(config, [false], '').headers, []);
   }
 });
+
+test('cross-engine imports use one matching browser family for headers and first script without rewriting the profile', () => {
+  for (const [ua, browser, key, pattern] of [
+    ['firefox', 'Chrome/159.0', 'chrome', /Macintosh.*Chrome\/158\./],
+    ['chrome', 'Firefox/162.0', 'firefox', /Macintosh.*Firefox\/161\./],
+  ]) {
+    const config = MoeRules.defaults();
+    Object.assign(config.groups.personal, {ua, os:'macos', timezone:'America/Los_Angeles'});
+    config.rules.push({...root, match:'exact'});
+    const {headers, scripts} = MoeProfiles.plan(config, [true], browser);
+    assert.equal(config.groups.personal.ua, ua);
+    assert.equal(scripts.length, 1);
+    assert.ok(scripts[0].js.includes('profiles/identity-' + key + '-macos.js'));
+    assert.ok(scripts[0].js.includes('profiles/timezone-America_Los_Angeles.js'));
+    assert.ok(headers.length);
+    for (const {action} of headers) {
+      assert.match(action.requestHeaders.find(h => h.header === 'User-Agent').value, pattern);
+    }
+  }
+});

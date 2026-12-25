@@ -93,18 +93,23 @@ globalThis.MoeUI = (() => {
     return count ? tr('已选 ') + count + tr(' 项') : tr('原生');
   }
 
-  // Infer the paired browser or OS for display only. Keep the saved selection intact.
+  // Present the same effective identity as the network and page plan.
   function describe(profile) {
     const identity = MoeRules.identity(profile.ua ?? '', profile.os ?? '', navigator.userAgent);
     const [ua, os] = identity?.key.split('-') ?? [];
+    const adjusted = Boolean(ua && profile.ua && ua !== profile.ua);
     const values = {};
     for (const key of fingerprintKeys) {
       const selected = profile[key];
       const linked = key === 'ua' ? ua : key === 'os' ? os : null;
       const options = MoeRules.fingerprints[key];
+      if (key === 'ua' && adjusted) {
+        values[key] = options[ua] + tr('（跟随内核）');
+        continue;
+      }
       values[key] = selected ? options[selected] : linked ? options[linked] + tr('（联动）') : tr('原生');
     }
-    return {identity, values, count: fingerprintKeys.filter(key => profile[key]).length};
+    return {identity, values, adjusted, count: fingerprintKeys.filter(key => profile[key]).length};
   }
 
   $('buildVersion').textContent = 'v' + api.runtime.getManifest().version;

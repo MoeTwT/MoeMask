@@ -33,7 +33,7 @@
   function preview(id) {
     const selected = readFields(id, fingerprintKeys);
     const parent = id === 'rule' ? config.groups[$('ruleGroup').value] : null;
-    const {identity, values, count} = describe({...parent, ...selected});
+    const {identity, values, count, adjusted} = describe({...parent, ...selected});
     const overrides = Object.keys(selected).length;
     $(id + 'Summary').textContent = id === 'rule' ?
       (overrides ? overrides + tr(' 项单独设置') : tr('跟随分组')) :
@@ -44,6 +44,7 @@
     const ua = node('code', identity?.ua ?? navigator.userAgent);
     ua.dir = 'ltr';
     box.replaceChildren(node('strong', label), ua);
+    if (adjusted) box.append(node('p', tr('原配置与本机内核不符，已自动使用上方标识。原配置保留，操作系统设置不变。'), 'engineNote'));
     if (identity) box.append(node('small', 'platform · ' + identity.platform + tr(' · 自动限制 Client Hints')));
     else if ((selected.ua ?? parent?.ua) || (selected.os ?? parent?.os)) {
       box.append(node('p', tr('无法推断当前环境。请同时选择浏览器和操作系统。')));
@@ -74,7 +75,16 @@
       if (rule) select.add(new Option(tr('跟随分组'), 'inherit'));
       select.add(new Option(options[''], ''));
       for (const [value, name] of Object.entries(options)) {
-        if (value !== '') select.add(new Option(name, value));
+        if (value === '') continue;
+        const option = new Option(name, value);
+        const family = key === 'ua' && MoeRules.browserFamily(navigator.userAgent);
+        if (family && value !== family) {
+          // Retain the stored value for round trips between browsers. It may
+          // still be preselected for a legacy rule but cannot be chosen anew.
+          option.text = name + ' → ' + options[family];
+          option.disabled = true;
+        }
+        select.add(option);
       }
       select.onchange = () => preview(id);
       label.append(select);
@@ -97,7 +107,7 @@
     box.id = id + 'Preview';
     box.setAttribute('aria-live', 'polite');
     panel.append(title, grid,
-      node('p', tr('浏览器和系统会联动。只指定一项时，另一项按当前环境推断。')),
+      node('p', tr('更改标识不会改变内核。浏览器预设跟随本机内核，版本号固定。浏览器与系统都选原生时保留原始 UA。')),
       box, node('p', tr('内存需浏览器支持，时区只影响部分时间显示。可在下方设置嵌入页面的保护范围。')));
   }
 

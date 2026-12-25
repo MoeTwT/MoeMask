@@ -79,7 +79,6 @@
   "「指纹偏好」调整网站读到的部分信息。「防止指纹读取」支持按网站或分组固定媒体指纹，也可分别限制接口和请求。少见的组合可能让网站更容易识别你。保存后请刷新相关页面。": "Fingerprint preferences change some values sites can read. Fingerprint protection lets you keep media fingerprints stable per site or group and restrict individual APIs or requests. Unusual combinations can make you easier to identify. Reload affected pages after saving.",
   "哪些信息仍可能被网站读取？": "What can sites still read?",
   "请求语言同时影响匹配页面的语言列表。浏览器内核、系统语言和 Intl 默认区域保持原样。已运行的后台线程、未获授权的站点和特殊空白框架可能仍会暴露真实信息。子页面按自己的网址匹配脚本，不能假设它会沿用父页面的偏好。": "Request language also affects the language list on matching pages. The browser engine, system language and default Intl locale stay unchanged. Existing workers, unauthorized sites and special blank frames can still expose native values. Frames match their own URLs and may have different preferences from the parent page.",
-  "分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。字体只改变网页显示，无法隐藏已安装的字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。": "Resolution affects selected script readings. Window size and CSS media queries stay unchanged. Changing the page font cannot hide installed fonts. The time zone affects common date and time display APIs. Memory settings work only in browsers with deviceMemory.",
   "跟随出口时区": "Follow exit time zone",
   "读取中": "Loading",
   "只覆盖所选分组的显示时区。其他组保持原设置，单站时区优先。切换节点后可立即检测，已打开的网页需刷新。": "Changes the display time zone for one group. Other groups keep their settings. Site overrides take priority. Check again after switching networks, then reload open pages.",
@@ -863,5 +862,9 @@
   "等待分组": "Waiting for groups",
   "尚无可隔离的分组组合。请为不同网站设置至少两个分组。": "There are no group pairs to isolate yet. Assign different sites to at least two groups.",
   "跨分组隔离已暂停，请重新授予所有网站权限。": "Group isolation is paused. Grant access to all sites again.",
-  "无法确认跨分组隔离。旧规则可能仍有效，请检查分组和规则数量后重试。": "Could not verify group isolation. Previous rules may still be active. Check the number of groups and rules, then retry."
+  "无法确认跨分组隔离。旧规则可能仍有效，请检查分组和规则数量后重试。": "Could not verify group isolation. Previous rules may still be active. Check the number of groups and rules, then retry.",
+  "（跟随内核）": " (engine matched)",
+  "原配置与本机内核不符，已自动使用上方标识。原配置保留，操作系统设置不变。": "The saved browser differs from this engine. The identifier above applies here. Your saved profile and OS setting are unchanged.",
+  "更改标识不会改变内核。浏览器预设跟随本机内核，版本号固定。浏览器与系统都选原生时保留原始 UA。": "Changing the identifier cannot change the engine. Presets match this engine and use a fixed version. Set both browser and OS to native to keep the original UA.",
+  "分辨率只影响部分脚本读数，窗口大小和 CSS 媒体查询保持原样。网页字体只改变显示。可在「防止指纹读取」单独限制脚本探测本地字体。时区仅作用于部分常用日期和时间显示接口。内存只在浏览器已有 deviceMemory 接口时生效。": "Resolution affects only some script readings. CSS queries and window size can reveal the real screen. Page font changes styling only. Use fingerprint protection to limit local font probes. Time zones affect selected date and time APIs. Memory changes require deviceMemory."
 }

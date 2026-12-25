@@ -79,6 +79,10 @@ class Probe(BaseHTTPRequestHandler):
         pass
 
 
+def engine_preset(driver):
+    return 'Chrome/158.' if driver.name == 'chrome' else 'Firefox/161.'
+
+
 def open_page(driver, address):
     driver.get(address)
     WebDriverWait(driver, 15).until(lambda d: d.execute_script(
@@ -483,7 +487,7 @@ def domain_lists(driver, url, server):
     for host in ['portal.test', 'a.b.portal.test', 's1.assets.test']:
         driver.get('http://%s:%d/' % (host, server.server_port))
         first = driver.execute_script('return window.first')
-        assert first and first['cpu'] == 4 and 'Firefox/161.' in first['ua'], (host, first)
+        assert first and first['cpu'] == 4 and engine_preset(driver) in first['ua'], (host, first)
         assert server.ua == first['ua'] and server.language == 'ja-JP', (host, server.ua, server.language)
         assert first['language'] == server.language and first['languages'] == [server.language], first
         if host == 'a.b.portal.test':
@@ -662,15 +666,15 @@ def check_fallback(driver, url, server):
         assert first and server.ua and server.language, (host, first, server.ua, server.language)
         return first, server.ua, server.language
 
-    def profile(host, language, cpu, platform, browser):
+    def profile(host, language, cpu, platform):
         first, ua, header = visit(host)
-        assert ua == first['ua'] and browser in ua, (host, first, ua)
+        assert ua == first['ua'] and engine_preset(driver) in ua, (host, first, ua)
         assert header == first['language'] == language, (host, first, header)
         assert first['cpu'] == cpu and first['platform'] == platform, (host, first)
 
     native = visit('portal.test')
     configure('personal')
-    profile('fresh.test', 'ja-JP', 4, 'Win32', 'Firefox/161.')
+    profile('fresh.test', 'ja-JP', 4, 'Win32')
     driver.switch_to.window(settings)
     state = driver.execute_async_script("""
       const done = arguments[0], {api} = MoeUI;
@@ -684,9 +688,9 @@ def check_fallback(driver, url, server):
     # The exact native rule wins even inside the list's suffix. Children
     # follow the list instead of the global default.
     assert visit('portal.test') == native
-    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel')
     configure('reading')
-    profile('fresh.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    profile('fresh.test', 'ko-KR', 8, 'MacIntel')
     configure('site')
     assert visit('fresh.test') == native
     protected = media_sample(driver)
@@ -701,7 +705,7 @@ def check_fallback(driver, url, server):
     driver.refresh()
     assert media_sample(driver) == rotating
     assert visit('portal.test') == native
-    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel')
     configure('site', 0)
     assert visit('fresh.test') == native
     assert media_sample(driver) == protected
@@ -714,7 +718,7 @@ def check_fallback(driver, url, server):
     restored = media_sample(driver)
     for key in ('first', 'sound'):
         assert restored[key] != protected[key], ('fallback unchanged', key)
-    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel', 'Chrome/158.')
+    profile('a.b.portal.test', 'ko-KR', 8, 'MacIntel')
     print('Default protection, first request and script, overrides and disable passed', flush=True)
 
     # Simulate the local lookup cache without contacting a geolocation service.
@@ -916,7 +920,7 @@ def check_linked_hints(driver, server, settings, site):
     server.hints.clear()
     driver.refresh()
     first, guards = driver.execute_script('return [window.first, window.guards]')
-    browser = 'Chrome/158.' if driver.name == 'chrome' else 'Firefox/161.'
+    browser = engine_preset(driver)
     assert first['platform'] == 'MacIntel' and first['ua'] == server.ua, (first, server.ua)
     assert browser in server.ua and 'Macintosh' in server.ua, server.ua
     assert guards['uaData'] == guards['highEntropy'] == 'undefined', guards
@@ -985,7 +989,9 @@ def functional(driver, url, server):
     open_page(driver, url + '/options.html')
     wait.until(lambda d: d.find_element('id', 'readingName').get_attribute('value'))
     driver.find_element('css selector', '#readingFingerprint summary').click()
-    for field, value in [('Ua', 'firefox'), ('Os', 'windows'), ('Screen', '1920x1080'),
+    other_engine = 'firefox' if driver.name == 'chrome' else 'chrome'
+    assert not driver.find_element('css selector', f'#readingUa option[value={other_engine}]').is_enabled()
+    for field, value in [('Ua', driver.name), ('Os', 'windows'), ('Screen', '1920x1080'),
                          ('Timezone', 'America/New_York'), ('Cpu', '8'), ('Memory', '4'), ('Touch', '5')]:
         driver.find_element('css selector', f'#reading{field} option[value="{value}"]').click()
     driver.find_element('css selector', '#readingGuard summary').click()
@@ -1011,7 +1017,7 @@ def functional(driver, url, server):
     driver.get(origin)
     first = driver.execute_script('return window.first')
     print('First script', first, 'request UA', server.ua, flush=True)
-    assert first['ua'] == server.ua and 'Firefox/161.' in server.ua and 'Windows NT' in server.ua
+    assert first['ua'] == server.ua and engine_preset(driver) in server.ua and 'Windows NT' in server.ua
     assert first['platform'] == 'Win32' and first['screen'] == [1920, 1080, 1920, 1080]
     assert first['timezone'] == 'America/New_York' and first['offset'] == 240
     assert first['cpu'] == 4 and first['touch'] == 5

@@ -163,7 +163,8 @@ test('desktop presets agree across UA, platform, OS and partial choices', () => 
       assert.match(preset.ua, ua === 'chrome' ? /Chrome\/158\.0\.0\.0 Safari\/537\.36$/
         : /rv:161\.0\) Gecko\/20100101 Firefox\/161\.0$/);
       const other = ua === 'chrome' ? 'firefox' : 'chrome';
-      assert.deepEqual(identity(ua, '', identity(other, os).ua), preset);
+      assert.deepEqual(identity(other, '', preset.ua), preset);
+      assert.deepEqual(identity(other, os, identity(ua, 'linux').ua), preset);
       assert.deepEqual(identity('', os, identity(ua, os === 'linux' ? 'macos' : 'linux').ua), preset);
       assert.equal(identity('', '', preset.ua), null);
     }
@@ -241,4 +242,18 @@ test('custom group IDs survive config round trips and cannot collide with templa
   assert.doesNotThrow(() => validate(config));
   config.groups['g_' + 'a'.repeat(32)] = config.groups.personal;
   assert.throws(() => validate(config), /32/);
+});
+
+test('extension scheme identifies the installed engine even if the browser UA is overridden', t => {
+  t.after(() => { delete globalThis.location; });
+  for (const [protocol, ua, actual] of [
+    ['chrome-extension:', 'firefox', 'chrome'],
+    ['moz-extension:', 'chrome', 'firefox'],
+  ]) {
+    globalThis.location = {protocol};
+    const uaString = ua === 'firefox' ? 'Firefox/161.0' : 'Chrome/158.0';
+    assert.equal(identity(ua, 'windows', uaString).key, actual + '-windows');
+    assert.equal(identity('', 'macos', uaString).key, actual + '-macos');
+    assert.equal(identity('', '', uaString), null);
+  }
 });

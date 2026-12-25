@@ -250,7 +250,7 @@ def test(work, server, args):
         log(stage='save', browser=driver.capabilities['browserVersion'], version=data['version'],
             fallback=args.fallback, launch=args.launch, scheme=scheme, host=protected, **save(driver, args))
         ua, language, sample = visit(driver, 'warm.' + args.suffix)
-        assert ua == sample['ua'] and 'Firefox/161.' in ua and sample['platform'] == 'Win32'
+        assert ua == sample['ua'] and 'Chrome/158.' in ua and sample['platform'] == 'Win32'
         assert language == sample['lang'] == 'ja-JP' and sample['cpu'] == 4
         assert visit(driver, exception) == original
         expected = dict(sample, host=protected)

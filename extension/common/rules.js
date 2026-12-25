@@ -63,15 +63,26 @@
   const preferenceKeys = Object.keys(choices);
   const nativeValues = Object.fromEntries(preferenceKeys.map(key => [key, '']));
 
-  // A partial selection picks the matching desktop preset. Unknown platforms
-  // stay native rather than silently falling back to a different OS or browser.
+  // Consult the extension's own context, never a value read from a site.
+  // The build and Node tests have no extension URL. The build deliberately
+  // supplies an empty UA so that both sets of fixed assets can be generated.
+  function browserFamily(browserUA = '') {
+    const scheme = globalThis.location?.protocol;
+    if (scheme === 'moz-extension:') return 'firefox';
+    if (scheme === 'chrome-extension:') return 'chrome';
+    if (/Firefox\//.test(browserUA)) return 'firefox';
+    if (/Chrome\//.test(browserUA)) return 'chrome';
+    return '';
+  }
+
   function identity(ua, os, browserUA = '') {
     if (!ua && !os) return null;
+    if (ua && !Object.hasOwn(fingerprints.ua, ua)) return null;
     if ((!ua || !os) && /Android|iPhone|iPad|Mobile|CrOS/.test(browserUA)) return null;
-    if (!ua) {
-      if (/Firefox\//.test(browserUA)) ua = 'firefox';
-      else if (/Chrome\//.test(browserUA)) ua = 'chrome';
-    }
+    // A UA override cannot change the engine. Resolve old or imported
+    // cross-family preferences before generating either headers or scripts.
+    const family = browserFamily(browserUA);
+    if (family) ua = family;
     if (!os) {
       if (/Windows NT/.test(browserUA)) os = 'windows';
       else if (/Macintosh/.test(browserUA)) os = 'macos';
@@ -302,6 +313,6 @@
 
   globalThis.MoeRules = Object.freeze({
     maxGroups, isGroup, groupUsage, rotationDays, rotation, canRotate, rotationLabel, nextRotation,
-    defaults, normalizeHost, validate, resolve, resolver, fallback, fallbackLabel, patterns, fonts, languages, fingerprints, protections, identity, linkedHints,
+    defaults, normalizeHost, validate, resolve, resolver, fallback, fallbackLabel, patterns, fonts, languages, fingerprints, protections, browserFamily, identity, linkedHints,
   });
 })();
